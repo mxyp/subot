@@ -112,9 +112,13 @@ configuration, so use it on a trusted machine and do not expose it publicly.
 For a remote installation, forward the port from your own machine with
 `ssh -N -L 8765:127.0.0.1:8765 user@host`.
 
-- The dashboard does not start the watcher or send notifications. Start
-  `python subot.py` separately. The overview refreshes every 30 seconds.
-  Dry runs do not populate the database.
+- Opening the dashboard leaves the watcher unchanged. **Avvia bot** starts
+  `subot.py` in the background using the dashboard's Python environment.
+  Logs go to `subot.log`. Closing the dashboard leaves the bot running.
+  **Ferma bot** requests a coordinated shutdown and preserves queued work.
+  The process indicator checks the local supervisor lock every three seconds.
+  The overview refreshes every 30 seconds. Dry runs do not populate the database.
+  If you use systemd, start the bot through systemd to retain service supervision.
 - Totals cover the entire database by current status and marketplace.
   Only the seven-day chart uses local discovery dates. The initial snapshot of each search is
   included in discovery totals and marked separately. A recent poll
@@ -126,7 +130,7 @@ For a remote installation, forward the port from your own machine with
   `paused_search_urls` and names in `search_names`. Keep at least one active
   search. Configure channel credentials in the file. The rules editor
   saves `prompts/rules.md` separately. After saving, click **Riavvia bot** to reload
-  the saved configuration and restart both workers. The supervisor must
-  already be running in continuous mode against the same SQLite database.
-  The button does not start a stopped service. For code updates, restart
+  the saved configuration and restart both workers, or **Avvia bot** if stopped.
+  Restart and stop require a continuous supervisor using the same database.
+  For code updates, restart
   the processes themselves (e.g. `systemctl --user restart subot.service`).

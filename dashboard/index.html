@@ -24,9 +24,17 @@ nav button,.link,.badge,.cards,.price{font:600 13px "Segoe UI",sans-serif}
 nav button,.link,.entry,.cards button{background:none;border:none;border-radius:0;padding:0}
 nav button{padding:12px 0 9px;border-bottom:3px solid transparent}
 nav .active,nav button:hover{color:#ffb894;border-color:currentColor;background:none}
-#restart{background:none;border:1px solid #66918b;color:#fffdf7;font:600 13px "Segoe UI",sans-serif;white-space:nowrap;padding:5px 10px}
+#controls button{background:none;border:1px solid #66918b;color:#fffdf7;font:600 13px "Segoe UI",sans-serif;white-space:nowrap;padding:5px 10px}
 #restart::before{content:"\21bb";margin-right:6px;color:#ffb894}
-#restart:hover{background:#245650}
+#controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}
+#bot-state{display:flex;align-items:center;gap:7px;font:600 13px "Segoe UI",sans-serif;margin-right:6px}
+#bot-state::before{content:"";width:8px;height:8px;border-radius:50%;background:#ffb894}
+#bot-state[data-state=running]::before{background:#83dfad}
+#bot-state[data-state=stopped]::before{background:#c5d3ca}
+#controls #start{background:#cdebdc;color:#103e3d}
+#controls #stop{color:#ffd2bc}
+@media(max-width:800px){.wrap{flex-direction:column;align-items:stretch;gap:0}.wrap nav{justify-content:space-between;flex-wrap:wrap;gap:6px}.wrap #controls{border-top:1px solid #ffffff36;justify-content:flex-end}.wrap #bot-state{margin-right:auto}}
+#controls button:hover{background:#245650}
 .link{color:var(--green)}
 .link:hover{text-decoration:underline;background:none}
 .primary{background:#edaa88;border-color:#d88e70;font-weight:600}
@@ -73,7 +81,6 @@ footer{text-align:center;padding:20px;border-top:1px solid var(--line);margin-to
 body{margin:0}
 .wrap{padding:0 10px}
 header{position:relative}
-#restart{position:absolute;right:10px;top:18px;background:#103e3d}
 .mast span{display:none}
 nav{width:100%;gap:0;justify-content:space-between}
 nav button{font-size:clamp(11px,3.3vw,13px)}
@@ -103,7 +110,12 @@ dialog .close{float:right;margin-left:12px}
 button:disabled{opacity:.55;cursor:default}
 @media(max-width:700px){.filters>*{flex-basis:100%}.search .grow{flex-basis:100%}.row{flex-wrap:wrap}}
 </style>
-<header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span>Osservatorio annunci</span></div><div class="wrap"><nav></nav><button id="restart" title="Riavvia con le impostazioni salvate">Riavvia bot</button></div></header>
+<header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span>Osservatorio annunci</span></div><div class="wrap"><nav></nav><div id="controls">
+  <span id="bot-state" role="status">Verifica…</span>
+  <button id="start" hidden>Avvia bot</button>
+  <button id="restart" hidden>Riavvia bot</button>
+  <button id="stop" hidden>Ferma bot</button>
+</div></div></header>
 <div id="notice" role="status"></div><main></main>
 <footer>Subot · Dashboard locale</footer>
 <dialog></dialog>

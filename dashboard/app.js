@@ -19,7 +19,7 @@ async function api(path, body) {
   if (body) {
     options.method = "POST";
     options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify({...body, revision:config.revision});
+    options.body = JSON.stringify({...body, revision:config?.revision});
   }
   const response = await fetch("/api/"+path, options);
   const data = await response.json();
@@ -95,7 +95,7 @@ function overview() {
   const polls = config.searches.filter(s=>s.active).map(s=>home.polls[s.id]).filter(Boolean);
   const last = Math.max(...polls.map(p=>p.at));
   const failures = polls.filter(p=>p.failed).length;
-  const recent = Date.now()/1000-last < config.maximum+120;
+  const complete = polls.length === config.searches.filter(s=>s.active).length;
   const counts = home.counts;
   const cards = [
     ["", "Annunci totali", total],
@@ -104,8 +104,8 @@ function overview() {
     ["pending", "In coda", (counts.queued || 0) + (counts.claimed || 0)]
   ];
   return `<div class="row top"><small>${polls.length ? "Ultimo controllo "+timestamp(last) : "Nessun controllo registrato"}</small>
-    <span class="badge ${failures || !recent ? "wait":"good"}"><i class="dot"></i>
-    ${failures ? "Ricerche con errori: "+failures : recent ? "Attività recente" : "In attesa di controlli"}</span></div>
+    <span class="badge ${failures || !complete ? "wait":"good"}"><i class="dot"></i>
+    ${failures ? "Ricerche con errori: "+failures : complete ? "Ultimi controlli riusciti" : "Controlli da completare"}</span></div>
     <div class="cards">${cards.map(([key,label,count])=>
       `<button data-status="${key}">${label}<b>${count}</b></button>`).join("")}</div>
     ${counts.failed ? `<section><button class="link wait" data-status="failed">Errori · ${counts.failed}</button></section>` : ""}
@@ -193,32 +193,64 @@ function show(index,status) {
 
 async function save(body) {
   config = await api("settings",body);
-  saved = "Salvato su disco. Riavvia il bot per applicare le modifiche.";
+  saved = $("#bot-state").dataset.state === "stopped"
+    ? "Salvato su disco. Le modifiche saranno applicate all’avvio."
+    : "Salvato su disco. Riavvia il bot per applicare le modifiche.";
   dialog.close();
   if (page===2) show(2);
   $("#notice").textContent = saved;
 }
 
-$("#restart").addEventListener("click", async event=>{
-  const button = event.currentTarget;
-  button.disabled = true;
-  button.textContent = "Riavvio…";
+const botStates = {
+  running:"Bot attivo", stopped:"Bot fermo", starting:"Avvio…", stopping:"Arresto…",
+  restarting:"Riavvio…", unmanaged:"Bot attivo · gestione esterna", unknown:"Stato non disponibile"
+};
+let controlling = false, statusRequest = 0;
+
+function renderStatus(state) {
+  const label = $("#bot-state");
+  label.dataset.state = state;
+  label.textContent = botStates[state] || botStates.unknown;
+  $("#start").hidden = state !== "stopped";
+  $("#restart").hidden = $("#stop").hidden = state !== "running";
+}
+
+async function checkStatus() {
+  if (controlling || document.hidden) return;
+  const request = ++statusRequest;
+  const data = await api("status").catch(()=>({status:"unknown"}));
+  if (request === statusRequest) renderStatus(data.status);
+}
+
+$("#controls").addEventListener("click", async event=>{
+  const action = event.target.closest("button")?.id;
+  if (!action || controlling) return;
+  if (action === "stop" && !confirm("Fermare il bot? Gli annunci in coda resteranno salvati.")) return;
+  controlling = true;
+  statusRequest++;
+  renderStatus({start:"starting",restart:"restarting",stop:"stopping"}[action]);
   const revision = config?.revision;
-  saved = "Riavvio del bot in corso…";
-  $("#notice").textContent = saved;
+  saved = "";
+  $("#notice").textContent = "";
   try {
-    await api("restart",{});
-    if (revision === config?.revision) saved = "Bot riavviato con le impostazioni salvate.";
+    await api(action,{});
+    if (revision === config?.revision) {
+      saved = {start:"Bot avviato.",restart:"Bot riavviato con le impostazioni salvate.",
+               stop:"Bot fermato. La coda è stata conservata."}[action];
+    }
     $("#notice").textContent = saved;
     await refresh();
   } catch (error) {
     saved = error.message;
     report(error);
   } finally {
-    button.disabled = false;
-    button.textContent = "Riavvia bot";
+    controlling = false;
+    checkStatus();
   }
 });
+checkStatus();
+setInterval(checkStatus, 3000);
+document.addEventListener("visibilitychange",checkStatus);
 
 document.addEventListener("click", event=>{
   const button = event.target.closest("button");

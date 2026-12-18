@@ -9,6 +9,8 @@ state.sqlite3
 state.sqlite3-shm
 state.sqlite3-wal
 state.sqlite3.lock
+state.sqlite3.supervisor
+subot.log
 __pycache__/
 *.py[cod]
 .venv/

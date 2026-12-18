@@ -11,7 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from subot_core import config, restart
+from subot_core import config, runtime
+from . import control
 from subot_core.cli import CONFIG_PATH, STATE_PATH
 from subot_core.images import allowed_url
 from subot_core.prompts import RULES_PATH
@@ -218,18 +219,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply((ROOT / file).read_bytes(), mime=mime)
             if self.headers.get("X-Subot") != "1":
                 return self.reply({}, 403)
-            if write and url.path == "/api/restart":
+            if not write and url.path == "/api/status":
+                data = {"status": runtime.status(STATE_PATH)}
+            elif write and url.path in ("/api/start", "/api/restart", "/api/stop"):
                 if self.headers.get("Origin") != "http://" + host:
                     return self.reply({}, 403)
-                status = restart.request_restart(STATE_PATH)
-                if status != "ready":
+                action = url.path.rsplit("/", 1)[1]
+                status = control.command(STATE_PATH, action)
+                if status not in ("ready", "stopped"):
                     errors = {
-                        "busy": "Riavvio già in corso.",
+                        "busy": "Operazione in corso o stato del bot cambiato.",
                         "invalid": "Configurazione non valida. Il bot continua con le impostazioni precedenti.",
-                        "offline": "Il bot non risponde. Verifica che subot.py sia in esecuzione.",
-                        "failed": "Riavvio non riuscito. Controlla i log del bot.",
+                        "offline": "Il bot non risponde. Controlla lo stato prima di riprovare.",
+                        "failed": ("Avvio non riuscito. Controlla subot.log." if action == "start"
+                                   else "Operazione non riuscita. Controlla i log del bot."),
                     }
-                    message = errors.get(status, "Riavvio non confermato. Controlla i log del bot.")
+                    message = errors.get(status, "Operazione non confermata. Controlla i log del bot.")
                     return self.reply({"error": message}, 409)
                 data = {"status": status}
             elif url.path == "/api/settings":

@@ -6,7 +6,7 @@ import multiprocessing
 import os
 import sqlite3
 
-from . import restart
+from . import restart, runtime
 
 from .config import (
     get_openrouter_settings,
@@ -128,7 +128,8 @@ def main():
     validate_runtime(cfg, args.once)
     initialize_state(STATE_PATH)
     if not args.once:
-        return run_continuously(cfg, search_urls)
+        with runtime.supervisor(STATE_PATH) as report:
+            return run_continuously(cfg, search_urls, report)
     once_failure_boundary = queue_failure_boundary(STATE_PATH)
     return run_supervisor(
         run_poller_process,
@@ -151,11 +152,12 @@ def validate_runtime(cfg, once=False):
         get_retry_limit(cfg, default=3)
 
 
-def run_continuously(cfg, search_urls):
+def run_continuously(cfg, search_urls, report=None):
     # Open only in the supervisor, never pass this connection to a child.
     db = None
     token = None
     pending = None
+    stop_token = None
 
     def connection():
         nonlocal db
@@ -164,12 +166,21 @@ def run_continuously(cfg, search_urls):
         return db
 
     def restart_requested():
-        nonlocal pending, token
+        nonlocal pending, token, stop_token, starting
         try:
             # The supervisor checks both processes are alive before this callback.
-            if token and poller_ready.is_set() and worker_ready.is_set():
-                restart.finish(connection(), token, "ready")
+            if starting and poller_ready.is_set() and worker_ready.is_set():
+                if report:
+                    report("running")
+                if token:
+                    restart.finish(connection(), token, "ready")
                 token = None
+                starting = False
+            stop_token = restart.take_request(connection(), stop=True)
+            if stop_token:
+                if report:
+                    report("stopping")
+                return True
             request = restart.take_request(connection())
         except sqlite3.OperationalError:
             return False
@@ -186,12 +197,15 @@ def run_continuously(cfg, search_urls):
             restart.finish(connection(), request, "invalid")
             return False
         pending = (new_cfg, urls, request)
+        if report:
+            report("restarting")
         return True
 
     try:
         while True:
-            poller_ready = multiprocessing.Event() if token else None
-            worker_ready = multiprocessing.Event() if token else None
+            starting = True
+            poller_ready = multiprocessing.Event()
+            worker_ready = multiprocessing.Event()
             result = run_supervisor(
                 run_poller_process, run_worker_process,
                 poller_args=(cfg, search_urls, STATE_PATH, poller_ready),
@@ -199,6 +213,9 @@ def run_continuously(cfg, search_urls):
                 restart_requested=restart_requested,
                 shutdown_timeout=35,
             )
+            if stop_token:
+                restart.finish(connection(), stop_token, "failed" if result else "stopped")
+                return result
             if result or not pending:
                 if pending or token:
                     restart.finish(connection(), pending[2] if pending else token, "failed")

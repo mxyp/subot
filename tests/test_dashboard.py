@@ -96,18 +96,33 @@ def test_existing_http_search_can_be_paused_and_resumed(local):
         server.save(dict(kind="searches", **data))
 
 
-def test_local_http(local):
+def test_local_http(local, monkeypatch):
     with ThreadingHTTPServer(("127.0.0.1",0),server.Handler) as http:
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
         try:
-            def request(path, headers):
+            def request(path, headers, method="GET"):
                 with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=3)) as client:
-                    client.request("GET",path,headers=headers)
+                    client.request(method,path,headers=headers)
                     response = client.getresponse()
                     assert b"secret" not in response.read()
                     return response.status
             headers = {"X-Subot":"1"}
+            actions = []
+            def command(path, action):
+                actions.append(action)
+                return "stopped" if action == "stop" else "ready"
+
+            monkeypatch.setattr(server.control, "command", command)
+            origin = f"http://127.0.0.1:{http.server_port}"
+            assert request("/api/status", headers) == 200
+            for action in ("start", "restart", "stop"):
+                path = "/api/" + action
+                assert request(path, headers) == 404
+                assert request(path, headers, "POST") == 403
+                assert request(path, {"Origin": origin}, "POST") == 403
+                assert request(path, dict(headers, Origin=origin), "POST") == 200
+            assert actions == ["start", "restart", "stop"]
             assert request("/",{}) == 200
             assert request("/api/settings",headers) == 200
             assert request("/api/settings",{}) == 403
