@@ -2,6 +2,7 @@
 
 import errno
 import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,8 +23,12 @@ def _acquire(handle):
 def supervisor(path):
     # Windows locks byte zero. Keep the readable status after that byte.
     with open(str(path) + ".supervisor", "a+b", buffering=0) as handle:
-        if not _acquire(handle):
-            raise SystemExit("Subot is already running")
+        # A concurrent status probe briefly owns the same lock.
+        deadline = time.monotonic() + 1
+        while not _acquire(handle):
+            if time.monotonic() >= deadline:
+                raise SystemExit("Subot is already running")
+            time.sleep(0.05)
         try:
             def report(state):
                 handle.truncate(1)

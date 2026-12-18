@@ -9,6 +9,22 @@ from dashboard import control
 from subot_core import runner, runtime
 
 
+def test_start_retries_while_status_probe_holds_lock(tmp_path, monkeypatch):
+    path = tmp_path / "state.sqlite3"
+    with (tmp_path / "state.sqlite3.supervisor").open("a+b") as probe:
+        assert runtime._acquire(probe)
+        waits = []
+
+        def release_probe(delay):
+            waits.append(delay)
+            runtime._unlock(probe)
+
+        monkeypatch.setattr(runtime.time, "sleep", release_probe)
+        with runtime.supervisor(path):
+            assert waits == [0.05]
+            assert runtime.status(path) == "starting"
+
+
 def test_status_checks_ownership_and_ignores_stale_state(tmp_path):
     path = tmp_path / "state.sqlite3"
     assert runtime.status(path) == "stopped"
