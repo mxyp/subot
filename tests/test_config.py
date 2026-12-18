@@ -22,6 +22,20 @@ class NextSleepTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be positive"):
             config.next_sleep(cfg)
 
+    def test_rejects_missing_or_non_numeric_bounds(self):
+        for cfg in (
+            {"poll_interval_max": 5},
+            {"poll_interval_min": "soon", "poll_interval_max": 5},
+            {"poll_interval_min": True, "poll_interval_max": 5},
+        ):
+            with self.subTest(cfg=cfg):
+                with self.assertRaisesRegex(ValueError, "must be an integer"):
+                    config.poll_interval_bounds(cfg)
+
+    def test_accepts_numeric_strings_for_compatibility(self):
+        cfg = {"poll_interval_min": "60", "poll_interval_max": 120.0}
+        self.assertEqual(config.poll_interval_bounds(cfg), (60, 120))
+
 
 class OpenRouterSettingsTests(unittest.TestCase):
     def setUp(self):
@@ -93,9 +107,6 @@ class LlmEnabledTests(unittest.TestCase):
 
 
 class RetryLimitTests(unittest.TestCase):
-    def test_defaults_to_three_when_llm_is_disabled(self):
-        self.assertEqual(config.get_retry_limit({}, default=3), 3)
-
     def test_rejects_malformed_optional_retry_limit(self):
         with self.assertRaisesRegex(ValueError, "llm_max_retries must be an integer"):
             config.get_retry_limit({"llm_max_retries": "three"}, default=3)

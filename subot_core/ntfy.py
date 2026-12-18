@@ -2,9 +2,7 @@ from email.header import Header
 
 from curl_cffi import requests
 
-
-def fmt_price(p):
-    return str(int(p)) if p == int(p) else str(p)
+from .formatting import listing_text
 
 
 def encode_header(value):
@@ -20,24 +18,7 @@ def encode_header(value):
 
 
 def notify(cfg, item):
-    location = " ".join(
-        x
-        for x in [
-            item["town"],
-            f"({item['city']})" if item["city"] else "",
-        ]
-        if x
-    )
-    body = "\n".join(
-        x
-        for x in [
-            item["subject"],
-            f"{fmt_price(item['price'])} \u20ac",
-            location,
-            item["url"],
-        ]
-        if x
-    )
+    body = listing_text(item)
 
     endpoint = f"{cfg['ntfy_server'].rstrip('/')}/{cfg['ntfy_topic']}"
     headers = {"Title": encode_header(item["subject"]), "Click": item["url"]}

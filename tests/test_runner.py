@@ -488,5 +488,61 @@ class WorkerStartupTests(unittest.TestCase):
         client_from_config.assert_not_called()
 
 
+class PollingLoopTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {
+            "poll_interval_min": 300,
+            "poll_interval_max": 300,
+        }
+        self.search_urls = [
+            "https://example.test/one",
+            "https://example.test/two",
+        ]
+
+    @patch("subot_core.runner.log_summary")
+    @patch("subot_core.runner.run_queued_search")
+    def test_once_uses_queue_aware_polling_for_every_search(
+        self, run_queued_search, log_summary
+    ):
+        run_queued_search.side_effect = [
+            CycleStats(matched=1),
+            CycleStats(failures=1),
+        ]
+        store = object()
+
+        self.assertEqual(
+            runner.poll_searches_once(self.search_urls, store, True),
+            1,
+        )
+
+        self.assertEqual(
+            [call.args for call in run_queued_search.call_args_list],
+            [
+                (self.search_urls[0], 1, 2, store, True),
+                (self.search_urls[1], 2, 2, store, True),
+            ],
+        )
+        self.assertEqual(log_summary.call_count, 2)
+
+    @patch("subot_core.runner.next_sleep", side_effect=RuntimeError("stop"))
+    @patch("subot_core.runner.run_queued_search", return_value=CycleStats())
+    def test_continuous_uses_queue_aware_polling_before_rescheduling(
+        self, run_queued_search, next_sleep
+    ):
+        with self.assertRaisesRegex(RuntimeError, "stop"):
+            runner.poll_searches_continuously(
+                self.cfg, self.search_urls, object(), True
+            )
+
+        run_queued_search.assert_called_once_with(
+            self.search_urls[0],
+            1,
+            2,
+            unittest.mock.ANY,
+            True,
+        )
+        next_sleep.assert_called_once_with(self.cfg)
+
+
 if __name__ == "__main__":
     unittest.main()

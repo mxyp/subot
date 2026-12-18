@@ -2,30 +2,13 @@
 
 from curl_cffi import requests
 
-from .ntfy import fmt_price
+from .formatting import listing_text
 
 
 def notify(cfg, item):
     """Send one listing to the configured Telegram chat."""
 
-    location = " ".join(
-        x
-        for x in [
-            item["town"],
-            f"({item['city']})" if item["city"] else "",
-        ]
-        if x
-    )
-    text = "\n".join(
-        x
-        for x in [
-            item["subject"],
-            f"{fmt_price(item['price'])} €",
-            location,
-            item["url"],
-        ]
-        if x
-    )
+    text = listing_text(item)
     endpoint = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}/sendMessage"
     response = requests.post(
         endpoint,

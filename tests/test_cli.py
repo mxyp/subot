@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import patch
 
 from subot_core import cli, runner
-from subot_core.models import CycleStats
 
 
 class LoggingTests(unittest.TestCase):
@@ -212,11 +211,11 @@ class MainTests(unittest.TestCase):
         self.assertTrue(worker_done())
         queue_is_successful.assert_called_once_with(cli.STATE_PATH, 4)
 
-    @patch("subot_core.cli.run_dry_run_once", return_value=0)
+    @patch("subot_core.cli.poll_searches_once", return_value=0)
     @patch("subot_core.cli.StateStore")
     @patch("subot_core.cli.load_config", return_value=None)
     def test_dry_run_once_uses_existing_sqlite_state_read_only(
-        self, load_config, state_store, run_dry_run_once
+        self, load_config, state_store, poll_searches_once
     ):
         load_config.return_value = {
             "search_urls": ["https://www.subito.it/annunci-italia/vendita/usato/"],
@@ -232,16 +231,17 @@ class MainTests(unittest.TestCase):
             self.assertEqual(cli.main(), 0)
 
         state_store.assert_called_once_with(cli.STATE_PATH, read_only=True)
-        run_dry_run_once.assert_called_once_with(
+        poll_searches_once.assert_called_once_with(
             load_config.return_value["search_urls"],
             store,
+            True,
         )
 
-    @patch("subot_core.cli.run_dry_run_once", return_value=0)
+    @patch("subot_core.cli.poll_searches_once", return_value=0)
     @patch("subot_core.cli.StateStore")
     @patch("subot_core.cli.load_config", return_value=None)
     def test_dry_run_once_uses_ephemeral_state_when_sqlite_is_missing(
-        self, load_config, state_store, run_dry_run_once
+        self, load_config, state_store, poll_searches_once
     ):
         load_config.return_value = {
             "search_urls": ["https://www.subito.it/annunci-italia/vendita/usato/"],
@@ -257,16 +257,17 @@ class MainTests(unittest.TestCase):
             self.assertEqual(cli.main(), 0)
 
         state_store.assert_called_once_with(":memory:")
-        run_dry_run_once.assert_called_once_with(
+        poll_searches_once.assert_called_once_with(
             load_config.return_value["search_urls"],
             store,
+            True,
         )
 
-    @patch("subot_core.cli.run_dry_run_continuously", return_value=None)
+    @patch("subot_core.cli.poll_searches_continuously", return_value=None)
     @patch("subot_core.cli.StateStore")
     @patch("subot_core.cli.load_config", return_value=None)
     def test_continuous_dry_run_keeps_the_continuous_lifecycle(
-        self, load_config, state_store, run_dry_run_continuously
+        self, load_config, state_store, poll_searches_continuously
     ):
         load_config.return_value = {
             "search_urls": ["https://www.subito.it/annunci-italia/vendita/usato/"],
@@ -282,16 +283,17 @@ class MainTests(unittest.TestCase):
             self.assertIsNone(cli.main())
 
         state_store.assert_called_once_with(cli.STATE_PATH, read_only=True)
-        run_dry_run_continuously.assert_called_once_with(
+        poll_searches_continuously.assert_called_once_with(
             load_config.return_value,
             load_config.return_value["search_urls"],
             store,
+            True,
         )
 
-    @patch("subot_core.cli.run_dry_run_once", return_value=0)
+    @patch("subot_core.cli.poll_searches_once", return_value=0)
     @patch("subot_core.cli.load_config", return_value=None)
     def test_dry_run_missing_sqlite_does_not_create_state_file(
-        self, load_config, run_dry_run_once
+        self, load_config, poll_searches_once
     ):
         load_config.return_value = {
             "search_urls": ["https://www.subito.it/annunci-italia/vendita/usato/"],
@@ -335,60 +337,6 @@ class MainTests(unittest.TestCase):
             state_path = os.path.join(directory, "state.sqlite3")
             self.assertEqual(cli.queue_failure_boundary(state_path), 0)
             self.assertFalse(os.path.exists(state_path))
-
-
-class DryRunPollingTests(unittest.TestCase):
-    def setUp(self):
-        self.cfg = {
-            "poll_interval_min": 300,
-            "poll_interval_max": 300,
-        }
-        self.search_urls = [
-            "https://example.test/one",
-            "https://example.test/two",
-        ]
-
-    @patch("subot_core.cli.log_summary")
-    @patch("subot_core.cli.run_queued_search")
-    def test_once_uses_queue_aware_polling_for_every_search(
-        self, run_queued_search, log_summary
-    ):
-        run_queued_search.side_effect = [
-            CycleStats(matched=1),
-            CycleStats(failures=1),
-        ]
-        store = object()
-
-        self.assertEqual(
-            cli.run_dry_run_once(self.search_urls, store),
-            1,
-        )
-
-        self.assertEqual(
-            [call.args for call in run_queued_search.call_args_list],
-            [
-                (self.search_urls[0], 1, 2, store, True),
-                (self.search_urls[1], 2, 2, store, True),
-            ],
-        )
-        self.assertEqual(log_summary.call_count, 2)
-
-    @patch("subot_core.cli.next_sleep", side_effect=RuntimeError("stop"))
-    @patch("subot_core.cli.run_queued_search", return_value=CycleStats())
-    def test_continuous_uses_queue_aware_polling_before_rescheduling(
-        self, run_queued_search, next_sleep
-    ):
-        with self.assertRaisesRegex(RuntimeError, "stop"):
-            cli.run_dry_run_continuously(self.cfg, self.search_urls, object())
-
-        run_queued_search.assert_called_once_with(
-            self.search_urls[0],
-            1,
-            2,
-            unittest.mock.ANY,
-            True,
-        )
-        next_sleep.assert_called_once_with(self.cfg)
 
 
 if __name__ == "__main__":

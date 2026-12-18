@@ -28,9 +28,9 @@ from .config import (
     poll_interval_bounds,
     url_origin,
 )
+from .formatting import fmt_price
 from .logging_config import configure_logging
 from .models import CycleStats
-from .ntfy import fmt_price
 from .notifications import notify
 from .openrouter import OpenRouterClient
 from .prompts import load_llm_prompts
@@ -218,56 +218,71 @@ def run_queued_search(search_url, search_number, search_count, store, dry_run):
     return stats
 
 
-def run_poller_process(stop_event, poller_done_event, once, cfg, search_urls, state_path):
-    """Child-process target that polls independently from LLM work."""
+def poll_searches_once(search_urls, store, dry_run, stop_event=None):
+    """Poll every search once and return the number of failed searches."""
 
-    _ignore_sigint_in_child()
-    configure_logging()
-    del poller_done_event
-    with StateStore(state_path) as store:
-        search_count = len(search_urls)
-        if once:
-            failures = 0
-            for index, search_url in enumerate(search_urls, start=1):
-                if stop_event.is_set():
-                    break
-                stats = run_queued_search(
-                    search_url, index, search_count, store, False
-                )
-                failures += stats.failures
-                log_summary(stats, index, search_count, search_url, None)
-            if failures:
-                raise SystemExit(1)
-            return
+    failures = 0
+    search_count = len(search_urls)
+    for index, search_url in enumerate(search_urls, start=1):
+        if stop_event is not None and stop_event.is_set():
+            break
+        stats = run_queued_search(search_url, index, search_count, store, dry_run)
+        failures += stats.failures
+        log_summary(stats, index, search_count, search_url, None)
+    return failures
 
-        poll_interval_bounds(cfg)
-        now = time.monotonic()
-        deadlines = {index: now for index in range(search_count)}
-        while not stop_event.is_set():
-            search_index = min(deadlines, key=deadlines.get)
-            delay = deadlines[search_index] - time.monotonic()
-            if delay > 0:
+
+def poll_searches_continuously(cfg, search_urls, store, dry_run, stop_event=None):
+    """Poll each search on its own randomized schedule until stopped.
+
+    Without a ``stop_event`` the loop runs until the process is interrupted.
+    """
+
+    poll_interval_bounds(cfg)
+    search_count = len(search_urls)
+    now = time.monotonic()
+    deadlines = {index: now for index in range(search_count)}
+    while stop_event is None or not stop_event.is_set():
+        search_index = min(deadlines, key=deadlines.get)
+        delay = deadlines[search_index] - time.monotonic()
+        if delay > 0:
+            if stop_event is None:
+                time.sleep(delay)
+            else:
                 stop_event.wait(delay)
                 if stop_event.is_set():
                     break
 
-            search_url = search_urls[search_index]
-            stats = run_queued_search(
-                search_url,
-                search_index + 1,
-                search_count,
-                store,
-                False,
-            )
-            sleep_seconds = next_sleep(cfg)
-            deadlines[search_index] = time.monotonic() + sleep_seconds
-            log_summary(
-                stats,
-                search_index + 1,
-                search_count,
-                search_url,
-                sleep_seconds,
-            )
+        search_url = search_urls[search_index]
+        stats = run_queued_search(
+            search_url,
+            search_index + 1,
+            search_count,
+            store,
+            dry_run,
+        )
+        sleep_seconds = next_sleep(cfg)
+        deadlines[search_index] = time.monotonic() + sleep_seconds
+        log_summary(
+            stats,
+            search_index + 1,
+            search_count,
+            search_url,
+            sleep_seconds,
+        )
+
+
+def run_poller_process(stop_event, _poller_done_event, once, cfg, search_urls, state_path):
+    """Child-process target that polls independently from LLM work."""
+
+    _ignore_sigint_in_child()
+    configure_logging()
+    with StateStore(state_path) as store:
+        if once:
+            if poll_searches_once(search_urls, store, False, stop_event):
+                raise SystemExit(1)
+            return
+        poll_searches_continuously(cfg, search_urls, store, False, stop_event)
 
 
 def openrouter_client_from_config(cfg):
