@@ -458,12 +458,12 @@ class StateStore:
         row = self.connection.execute(
             """
             SELECT
-                SUM(status IN ('queued', 'claimed')) AS pending,
-                SUM(status = 'failed') AS failed
+                COALESCE(SUM(status IN ('queued', 'claimed')), 0) AS pending,
+                COALESCE(SUM(status = 'failed'), 0) AS failed
             FROM listings
             """
         ).fetchone()
-        return row["pending"] in (None, 0) and row["failed"] <= failure_boundary
+        return row["pending"] == 0 and row["failed"] <= failure_boundary
 
 
 def search_key(search_url):

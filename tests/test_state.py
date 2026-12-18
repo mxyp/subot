@@ -98,6 +98,10 @@ class SQLiteStateTests(unittest.TestCase):
                 self.assertTrue(store.all_terminal())
                 self.assertTrue(store.once_successful())
 
+    def test_once_successful_with_no_listings(self):
+        with state.StateStore(":memory:") as store:
+            self.assertTrue(store.once_successful())
+
     def test_once_successful_is_false_when_a_job_permanently_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.open_store(directory) as store:
