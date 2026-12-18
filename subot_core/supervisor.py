@@ -53,6 +53,7 @@ class Supervisor:
         worker_args: Sequence[Any] = (),
         process_factory: Callable[..., Any] = multiprocessing.Process,
         event_factory: Callable[[], Any] = multiprocessing.Event,
+        restart_requested: Callable[[], bool] | None = None,
         wait_interval: float = 0.25,
         shutdown_timeout: float = 10.0,
         install_signal_handlers: bool = True,
@@ -77,6 +78,7 @@ class Supervisor:
         self.worker_args = tuple(worker_args)
         self.process_factory = process_factory
         self.event_factory = event_factory
+        self.restart_requested = restart_requested
         self.wait_interval = wait_interval
         self.shutdown_timeout = shutdown_timeout
         self.install_signal_handlers = install_signal_handlers
@@ -107,19 +109,19 @@ class Supervisor:
         try:
             self._install_signal_handlers()
             self._start_children()
-            if self.once:
-                return self._run_once()
-            return self._run_continuously()
+            result = self._run_once() if self.once else self._run_continuously()
         except KeyboardInterrupt:
             self.request_shutdown(signal.SIGINT)
-            return 128 + signal.SIGINT
+            result = 128 + signal.SIGINT
         except Exception:
             LOGGER.exception("supervisor failed")
             self.request_shutdown()
-            return 1
+            result = 1
         finally:
             self._shutdown_children()
             self._restore_signal_handlers()
+        # A signal received while joining children must cancel a pending restart.
+        return self._requested_exit_code or result
 
     def _start_children(self) -> None:
         common_args = (self.stop_event, self.poller_done_event, self.once)
@@ -148,6 +150,9 @@ class Supervisor:
                 LOGGER.error("worker process exited unexpectedly exitcode=%s", self._worker.exitcode)
                 self.request_shutdown()
                 return 1
+            if self.restart_requested and self.restart_requested():
+                self.request_shutdown()
+                break
             self._pause()
 
         return self._requested_exit_code or 0

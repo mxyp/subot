@@ -2,7 +2,11 @@
 
 import argparse
 import logging
+import multiprocessing
 import os
+import sqlite3
+
+from . import restart, runtime
 
 from .config import (
     get_openrouter_settings,
@@ -121,23 +125,106 @@ def main():
 
     # Validate in the parent before child processes are created.  This keeps
     # configuration errors deterministic and avoids logging sensitive values.
-    validate_notification_settings(cfg)
+    validate_runtime(cfg, args.once)
+    initialize_state(STATE_PATH)
     if not args.once:
+        with runtime.supervisor(STATE_PATH) as report:
+            return run_continuously(cfg, search_urls, report)
+    once_failure_boundary = queue_failure_boundary(STATE_PATH)
+    return run_supervisor(
+        run_poller_process,
+        run_worker_process,
+        once=True,
+        worker_done=lambda: queue_is_successful(STATE_PATH, once_failure_boundary),
+        poller_args=(cfg, search_urls, STATE_PATH),
+        worker_args=(cfg, STATE_PATH),
+    )
+
+
+def validate_runtime(cfg, once=False):
+    validate_notification_settings(cfg)
+    if not once:
         poll_interval_bounds(cfg)
     if llm_enabled(cfg):
         get_openrouter_settings(cfg)
         load_llm_prompts()
     else:
         get_retry_limit(cfg, default=3)
-    initialize_state(STATE_PATH)
-    once_failure_boundary = queue_failure_boundary(STATE_PATH) if args.once else 0
-    return run_supervisor(
-        run_poller_process,
-        run_worker_process,
-        once=args.once,
-        worker_done=(
-            lambda: queue_is_successful(STATE_PATH, once_failure_boundary)
-        ) if args.once else None,
-        poller_args=(cfg, search_urls, STATE_PATH),
-        worker_args=(cfg, STATE_PATH),
-    )
+
+
+def run_continuously(cfg, search_urls, report=None):
+    # Open only in the supervisor, never pass this connection to a child.
+    db = None
+    token = None
+    pending = None
+    stop_token = None
+
+    def connection():
+        nonlocal db
+        if db is None:
+            db = sqlite3.connect(STATE_PATH, isolation_level=None, timeout=1)
+        return db
+
+    def restart_requested():
+        nonlocal pending, token, stop_token, starting
+        try:
+            # The supervisor checks both processes are alive before this callback.
+            if starting and poller_ready.is_set() and worker_ready.is_set():
+                if report:
+                    report("running")
+                if token:
+                    restart.finish(connection(), token, "ready")
+                token = None
+                starting = False
+            stop_token = restart.take_request(connection(), stop=True)
+            if stop_token:
+                if report:
+                    report("stopping")
+                return True
+            request = restart.take_request(connection())
+        except sqlite3.OperationalError:
+            return False
+        if not request:
+            return False
+        try:
+            new_cfg = load_config(CONFIG_PATH)
+            urls = get_search_urls(new_cfg)
+            for url in urls:
+                source_for_url(url)
+            validate_runtime(new_cfg)
+        except (ValueError, TypeError, OSError, AttributeError, OverflowError):
+            LOGGER.warning("restart refused: invalid configuration")
+            restart.finish(connection(), request, "invalid")
+            return False
+        pending = (new_cfg, urls, request)
+        if report:
+            report("restarting")
+        return True
+
+    try:
+        while True:
+            starting = True
+            poller_ready = multiprocessing.Event()
+            worker_ready = multiprocessing.Event()
+            result = run_supervisor(
+                run_poller_process, run_worker_process,
+                poller_args=(cfg, search_urls, STATE_PATH, poller_ready),
+                worker_args=(cfg, STATE_PATH, worker_ready),
+                restart_requested=restart_requested,
+                shutdown_timeout=35,
+            )
+            if stop_token:
+                restart.finish(connection(), stop_token, "failed" if result else "stopped")
+                return result
+            if result or not pending:
+                if pending or token:
+                    restart.finish(connection(), pending[2] if pending else token, "failed")
+                return result
+            db.close()
+            db = None
+            cfg, search_urls, token = pending
+            pending = None
+            log_startup_config(cfg, dry_run=False, once=False)
+    finally:
+        if db is not None:
+            db.close()

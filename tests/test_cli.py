@@ -41,6 +41,7 @@ class LoggingTests(unittest.TestCase):
 
 class MainTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("subot_core.cli.runtime.supervisor"))
         initialize_state_patcher = patch(
             "subot_core.cli.initialize_state"
         )

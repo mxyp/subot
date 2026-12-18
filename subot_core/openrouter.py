@@ -78,7 +78,8 @@ class OpenRouterClient:
             raise OpenRouterDecisionError("listing must be a mapping")
         try:
             encoded = json.dumps(
-                dict(listing), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                {k: v for k, v in listing.items() if k != "image_url"},
+                ensure_ascii=False, sort_keys=True, separators=(",", ":")
             )
         except (TypeError, ValueError) as error:
             raise OpenRouterDecisionError("listing cannot be encoded") from error

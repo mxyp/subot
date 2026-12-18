@@ -3,6 +3,8 @@ import re
 
 from curl_cffi import requests
 
+from .images import image_fields
+
 
 _THOUSANDS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+")
 
@@ -75,6 +77,7 @@ def parse_item(item):
         price = None
 
     return {
+        **image_fields(item),
         "id": f"subito:{aid}",
         "subject": item.get("subject", ""),
         "price": price,

@@ -26,6 +26,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from curl_cffi import requests
 
+from .images import image_fields
+
 
 # Wallapop operates country-specific subdomains; the API call itself is
 # always the same host, so a URL from any of these markets works.
@@ -116,6 +118,7 @@ def parse_item(item):
     if not isinstance(location, dict):
         location = {}
     return {
+        **image_fields(item),
         "id": f"wallapop:{identity}",
         "subject": _text_value(item.get("title")),
         "price": _coerce_price(item.get("price")),

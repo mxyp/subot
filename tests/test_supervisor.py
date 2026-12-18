@@ -176,6 +176,18 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(all(process.terminated for process in self.process_factory.processes))
         self.assertTrue(all(not process.is_alive() for process in self.process_factory.processes))
 
+    def test_sigterm_while_joining_children_cancels_restart(self):
+        supervisor = self.make_supervisor(restart_requested=lambda: True)
+        original_join = FakeProcess.join
+
+        def join(process, timeout):
+            original_join(process, timeout)
+            if process.name == "subot-poller" and not process.terminated:
+                supervisor._handle_signal(signal.SIGTERM, None)
+
+        with patch.object(FakeProcess, "join", join):
+            self.assertEqual(supervisor.run(), 143)
+
     def test_unexpected_child_exit_stops_other_child_and_returns_failure(self):
         supervisor = self.make_supervisor(once=False)
 

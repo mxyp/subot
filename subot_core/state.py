@@ -13,6 +13,19 @@ from .models import (
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS bot_restart (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    token TEXT NOT NULL,
+    status TEXT NOT NULL,
+    expires REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS last_polls (
+    search_key TEXT PRIMARY KEY,
+    checked_at REAL NOT NULL,
+    failed INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS searches (
     search_key TEXT PRIMARY KEY,
     initialized INTEGER NOT NULL DEFAULT 0 CHECK (initialized IN (0, 1)),
@@ -35,6 +48,7 @@ CREATE TABLE IF NOT EXISTS listings (
     delivered_channels TEXT NOT NULL DEFAULT '[]'
 );
 
+CREATE INDEX IF NOT EXISTS listings_created_idx ON listings(created_at DESC);
 CREATE INDEX IF NOT EXISTS listings_queue_idx
     ON listings (status, created_at, listing_id);
 """
@@ -126,6 +140,12 @@ class StateStore:
         except BaseException:
             self._rollback()
             raise
+
+    def record_poll(self, key, failed):
+        self.connection.execute(
+            "INSERT OR REPLACE INTO last_polls VALUES (?, ?, ?)",
+            (key, time.time(), int(failed)),
+        )
 
     def close(self):
         """Close this process's database connection."""

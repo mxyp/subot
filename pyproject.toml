@@ -15,7 +15,10 @@ dependencies = [
 
 [tool.setuptools]
 py-modules = ["subot"]
-packages = ["subot_core"]
+packages = ["subot_core", "dashboard"]
+
+[tool.setuptools.package-data]
+dashboard = ["index.html", "app.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
