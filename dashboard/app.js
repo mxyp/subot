@@ -79,7 +79,6 @@ function detail(item) {
   dialog.innerHTML = `<h2>${esc(item.title)}</h2>
     ${item.image ? preview(item) : ""}<p>${esc(descriptions[item.status])}</p>
     <small>${timestamp(item.created)} · ${item.attempts} tentativi</small>
-    ${item.status === "rejected" ? '<p><button class="link" data-page="3">Modifica regole AI</button></p>' : ""}
     <div class="actions"><button data-close>Chiudi</button>
     ${item.url ? `<a class="button primary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Apri su ${esc(markets[item.market])} ↗</a>` : ""}</div>`;
   dialog.showModal();
