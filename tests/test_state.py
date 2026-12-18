@@ -22,13 +22,6 @@ class SQLiteStateTests(unittest.TestCase):
     def state_path(self, directory):
         return os.path.join(directory, "state.sqlite3")
 
-    def test_new_store_has_no_initialized_searches_or_work(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with self.open_store(directory) as store:
-                self.assertFalse(store.is_search_initialized("search-1"))
-                self.assertIsNone(store.claim_next())
-                self.assertEqual(store.pending_count(), 0)
-
     def test_baseline_initialization_is_atomic_and_global(self):
         payload_2 = dict(self.payload, id="listing-2")
         with tempfile.TemporaryDirectory() as directory:

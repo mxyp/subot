@@ -21,10 +21,6 @@ class OpenRouterClientTests(unittest.TestCase):
         settings.update(overrides)
         return OpenRouterClient(**settings)
 
-    def test_model_alias_is_not_supported(self):
-        with self.assertRaises(TypeError):
-            self.client(model="provider/model")
-
     @staticmethod
     def response(content):
         response = Mock()
@@ -132,34 +128,6 @@ class OpenRouterClientTests(unittest.TestCase):
 
         with self.assertRaises(OpenRouterDecisionError):
             self.client().decide({"url": "https://example.test"})
-
-    def test_limits_must_be_positive_integers(self):
-        for name in (
-            "web_search_max_results",
-            "web_search_max_total_results",
-            "web_fetch_max_uses",
-            "web_fetch_max_content_tokens",
-        ):
-            with self.subTest(name=name):
-                with self.assertRaises(ValueError):
-                    self.client(**{name: 0})
-
-    def test_optional_limits_are_omitted_from_tool_parameters(self):
-        client = self.client(
-            web_search_max_results=None,
-            web_search_max_total_results=None,
-            web_fetch_max_uses=None,
-            web_fetch_max_content_tokens=None,
-        )
-
-        with patch("subot_core.openrouter.requests.post") as post:
-            post.return_value = self.response("false")
-            client.decide({"url": "https://example.test"})
-
-        self.assertEqual(post.call_args.kwargs["json"]["tools"], [
-            {"type": "openrouter:web_search", "parameters": {}},
-            {"type": "openrouter:web_fetch", "parameters": {}},
-        ])
 
     def test_reasoning_effort_is_sent_when_configured(self):
         client = self.client(reasoning_effort="high")

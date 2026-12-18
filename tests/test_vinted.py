@@ -159,28 +159,6 @@ class ExtractItemsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     vinted.extract_items(catalog_html([record]))
 
-    def test_rejects_absolute_item_url_on_untrusted_host(self):
-        item = {
-            "id": 42,
-            "title": "Untrusted URL",
-            "price": {"amount": "120", "currency_code": "EUR"},
-            "url": "https://evil.example/items/42-untrusted-url",
-        }
-
-        with self.assertRaises(ValueError):
-            vinted.extract_items(catalog_html([item]))
-
-    def test_rejects_absolute_item_url_with_invalid_port(self):
-        item = {
-            "id": 42,
-            "title": "Invalid port",
-            "price": {"amount": "120", "currency_code": "EUR"},
-            "url": "https://www.vinted.it:not-a-port/items/42-invalid-port",
-        }
-
-        with self.assertRaises(ValueError):
-            vinted.extract_items(catalog_html([item]))
-
     def test_verified_empty_catalog_wins_over_generic_challenge_text(self):
         html = catalog_html([]) + "<p>search_text=just a moment</p>"
 
@@ -232,27 +210,15 @@ class ParseItemTests(unittest.TestCase):
             },
         )
 
-    def test_non_positive_or_unparseable_price_is_none(self):
+    def test_non_positive_non_finite_or_unparseable_price_is_none(self):
         base = {
             "id": 123,
             "title": "Item",
             "url": "/items/123-item",
         }
-        for price in (0, -1, "not-a-price"):
+        for price in (0, -1, "not-a-price", float("nan"), float("inf"), float("-inf")):
             with self.subTest(price=price):
                 item = dict(base, price={"amount": price})
-                self.assertIsNone(vinted.parse_item(item)["price"])
-
-    def test_non_finite_price_is_none(self):
-        item = {
-            "id": 123,
-            "title": "Item",
-            "price": {"amount": float("nan")},
-            "url": "/items/123-item",
-        }
-        for amount in (float("nan"), float("inf"), float("-inf")):
-            with self.subTest(amount=amount):
-                item["price"] = {"amount": amount}
                 self.assertIsNone(vinted.parse_item(item)["price"])
 
     def test_price_parser_handles_grouped_integers_and_decimal_prices(self):

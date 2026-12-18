@@ -11,9 +11,6 @@ from curl_cffi import requests
 
 
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
-REASONING_EFFORTS = frozenset(
-    ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-)
 
 
 class OpenRouterDecisionError(RuntimeError):
@@ -32,102 +29,46 @@ class OpenRouterClient:
         self,
         *,
         api_key,
-        model_id=None,
+        model_id,
         system_prompt,
         rules,
-        web_search_max_results=5,
-        web_search_max_total_results=None,
-        web_fetch_max_uses=None,
-        web_fetch_max_content_tokens=None,
+        web_search_max_results,
+        web_search_max_total_results,
+        web_fetch_max_uses,
+        web_fetch_max_content_tokens,
         reasoning_effort=None,
         timeout=60.0,
         endpoint=ENDPOINT,
     ):
-        self._require_non_empty_string("api_key", api_key)
-        self._require_non_empty_string("model_id", model_id)
-        self._require_string("system_prompt", system_prompt)
-        self._require_string("rules", rules)
-        self._require_non_empty_string("endpoint", endpoint)
-        self._require_positive_number("timeout", timeout)
-
+        # Every value is validated by config.get_openrouter_settings and
+        # prompts.load_llm_prompts before the worker builds this client.
         self.api_key = api_key
         self.model = model_id
         self.system_prompt = system_prompt
         self.rules = rules
-        self.web_search_max_results = self._limit(
-            "web_search_max_results", web_search_max_results
-        )
-        self.web_search_max_total_results = self._limit(
-            "web_search_max_total_results", web_search_max_total_results
-        )
-        self.web_fetch_max_uses = self._limit("web_fetch_max_uses", web_fetch_max_uses)
-        self.web_fetch_max_content_tokens = self._limit(
-            "web_fetch_max_content_tokens", web_fetch_max_content_tokens
-        )
-        self.reasoning_effort = self._reasoning_effort(reasoning_effort)
+        self.web_search_max_results = web_search_max_results
+        self.web_search_max_total_results = web_search_max_total_results
+        self.web_fetch_max_uses = web_fetch_max_uses
+        self.web_fetch_max_content_tokens = web_fetch_max_content_tokens
+        self.reasoning_effort = reasoning_effort
         self.timeout = timeout
         self.endpoint = endpoint
 
-    @staticmethod
-    def _require_string(name, value):
-        if not isinstance(value, str):
-            raise ValueError(f"{name} must be a string")
-
-    @classmethod
-    def _require_non_empty_string(cls, name, value):
-        cls._require_string(name, value)
-        if not value.strip():
-            raise ValueError(f"{name} must not be empty")
-
-    @staticmethod
-    def _require_positive_number(name, value):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{name} must be a positive number")
-        if value <= 0:
-            raise ValueError(f"{name} must be a positive number")
-
-    @staticmethod
-    def _limit(name, value):
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ValueError(f"{name} must be a positive integer or null")
-        return value
-
-    @staticmethod
-    def _reasoning_effort(value):
-        if value is None:
-            return None
-        if not isinstance(value, str) or value not in REASONING_EFFORTS:
-            allowed = ", ".join(sorted(REASONING_EFFORTS))
-            raise ValueError(f"reasoning_effort must be null or one of: {allowed}")
-        return value
-
     def _tools(self):
-        search_parameters = {
-            name: value
-            for name, value in (
-                ("max_results", self.web_search_max_results),
-                ("max_total_results", self.web_search_max_total_results),
-            )
-            if value is not None
-        }
-        fetch_parameters = {
-            name: value
-            for name, value in (
-                ("max_uses", self.web_fetch_max_uses),
-                ("max_content_tokens", self.web_fetch_max_content_tokens),
-            )
-            if value is not None
-        }
         return [
             {
                 "type": "openrouter:web_search",
-                "parameters": search_parameters,
+                "parameters": {
+                    "max_results": self.web_search_max_results,
+                    "max_total_results": self.web_search_max_total_results,
+                },
             },
             {
                 "type": "openrouter:web_fetch",
-                "parameters": fetch_parameters,
+                "parameters": {
+                    "max_uses": self.web_fetch_max_uses,
+                    "max_content_tokens": self.web_fetch_max_content_tokens,
+                },
             },
         ]
 

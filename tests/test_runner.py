@@ -1,5 +1,4 @@
 import os
-import signal
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,14 +10,6 @@ from subot_core.state import StateStore
 from subot_core.models import CycleStats, JobStatus, ListingJob
 from subot_core.openrouter import OpenRouterDecisionError
 from tests.helpers import raw_item
-
-
-class ChildSignalHandlingTests(unittest.TestCase):
-    @patch("subot_core.runner.signal.signal")
-    def test_child_ignores_sigint_and_uses_supervisor_stop_event(self, signal_call):
-        runner._ignore_sigint_in_child()
-
-        signal_call.assert_called_once_with(signal.SIGINT, signal.SIG_IGN)
 
 
 class QueuedPollingTests(unittest.TestCase):

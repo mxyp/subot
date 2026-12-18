@@ -5,7 +5,7 @@ starts a poller and a worker with a pair of shared events, watches their
 lifecycle, and coordinates the finite ``once`` mode.  The child target
 contract is:
 
-``target(stop_event, poller_done_event, once, *target_args, **target_kwargs)``
+``target(stop_event, poller_done_event, once, *target_args)``
 
 The poller should return after one pass when ``once`` is true.  The supervisor
 sets ``poller_done_event`` after that process exits, allowing the worker to
@@ -19,7 +19,7 @@ import logging
 import multiprocessing
 import signal
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 
@@ -51,8 +51,6 @@ class Supervisor:
         worker_done: Callable[[], bool] | None = None,
         poller_args: Sequence[Any] = (),
         worker_args: Sequence[Any] = (),
-        poller_kwargs: Mapping[str, Any] | None = None,
-        worker_kwargs: Mapping[str, Any] | None = None,
         process_factory: Callable[..., Any] = multiprocessing.Process,
         event_factory: Callable[[], Any] = multiprocessing.Event,
         wait_interval: float = 0.25,
@@ -77,8 +75,6 @@ class Supervisor:
         self.worker_done = worker_done
         self.poller_args = tuple(poller_args)
         self.worker_args = tuple(worker_args)
-        self.poller_kwargs = dict(poller_kwargs or {})
-        self.worker_kwargs = dict(worker_kwargs or {})
         self.process_factory = process_factory
         self.event_factory = event_factory
         self.wait_interval = wait_interval
@@ -93,18 +89,6 @@ class Supervisor:
         self._started_processes = []
         self._old_signal_handlers = {}
         self._requested_exit_code: int | None = None
-
-    @property
-    def poller_process(self):
-        """Return the created poller process, if ``run`` has started it."""
-
-        return self._poller
-
-    @property
-    def worker_process(self):
-        """Return the created worker process, if ``run`` has started it."""
-
-        return self._worker
 
     def request_shutdown(self, signum: int | None = None) -> None:
         """Request a coordinated shutdown.
@@ -143,13 +127,11 @@ class Supervisor:
             name="subot-poller",
             target=self.poller_target,
             args=common_args + self.poller_args,
-            kwargs=dict(self.poller_kwargs),
         )
         self._worker = self.process_factory(
             name="subot-worker",
             target=self.worker_target,
             args=common_args + self.worker_args,
-            kwargs=dict(self.worker_kwargs),
         )
 
         for process in (self._poller, self._worker):
@@ -187,7 +169,7 @@ class Supervisor:
 
         if self.stop_event.is_set():
             return self._requested_exit_code or 0
-        if self._process_exit_code(self._poller) != 0:
+        if self._poller.exitcode != 0:
             LOGGER.error("poller failed in once mode exitcode=%s", self._poller.exitcode)
             self.request_shutdown()
             return 1
@@ -199,7 +181,7 @@ class Supervisor:
 
         while not self.stop_event.is_set():
             if not self._process_alive(self._worker):
-                if self._process_exit_code(self._worker) == 0:
+                if self._worker.exitcode == 0:
                     try:
                         if self.worker_done():
                             return 0
@@ -225,7 +207,7 @@ class Supervisor:
             if self.stop_event.is_set():
                 return self._requested_exit_code or 0
             self._pause()
-        if self._process_exit_code(self._worker) != 0:
+        if self._worker.exitcode != 0:
             LOGGER.error("worker failed in once mode exitcode=%s", self._worker.exitcode)
             self.request_shutdown()
             return 1
@@ -237,12 +219,6 @@ class Supervisor:
     @staticmethod
     def _process_alive(process: Any) -> bool:
         return process.is_alive()
-
-    @staticmethod
-    def _process_exit_code(process: Any) -> int:
-        # A test double may leave exitcode as None after reporting that it has
-        # stopped.  Treat that as a clean return; a real Process sets it.
-        return 0 if process.exitcode is None else process.exitcode
 
     def _install_signal_handlers(self) -> None:
         if not self.install_signal_handlers:
@@ -276,12 +252,8 @@ class Supervisor:
             process.join(self.shutdown_timeout)
             if not self._process_alive(process):
                 continue
-            kill = getattr(process, "kill", None)
-            if kill is None:
-                LOGGER.error("child process remains alive name=%s", process.name)
-                continue
             LOGGER.error("killing child process name=%s", process.name)
-            kill()
+            process.kill()
             process.join(self.shutdown_timeout)
 
 
