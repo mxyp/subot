@@ -27,10 +27,21 @@ async function api(path, body) {
   return data;
 }
 
+function notify(text) {
+  $("#notice span").textContent = text;
+  $("#notice").hidden = !text;
+}
+$("#notice button").addEventListener("click", ()=>{
+  saved = "";
+  notify("");
+});
+
 function report(error) {
-  const target = dialog.open && $("dialog output") || $("#notice");
-  target.textContent = error.message === "Failed to fetch" ?
+  const message = error.message === "Failed to fetch" ?
     "Dashboard non raggiungibile. Verifica il servizio locale." : error.message;
+  const output = dialog.open && $("dialog output");
+  if (output) output.textContent = message;
+  else notify(message);
 }
 
 function preview(item) {
@@ -65,11 +76,12 @@ function detail(item) {
     notified:"Notifica inviata.", claimed:"Elaborazione in corso.", queued:"In attesa di elaborazione.",
     failed:"Elaborazione non riuscita. Consulta i log del bot."
   };
-  dialog.innerHTML = `<button class="close" data-close>Chiudi</button><h2>${esc(item.title)}</h2>
+  dialog.innerHTML = `<h2>${esc(item.title)}</h2>
     ${item.image ? preview(item) : ""}<p>${esc(descriptions[item.status])}</p>
     <small>${timestamp(item.created)} · ${item.attempts} tentativi</small>
-    ${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Apri su ${esc(markets[item.market])} ↗</a>` : ""}
-    ${item.status === "rejected" ? '<button class="link" data-page="3">Modifica regole AI</button>' : ""}`;
+    ${item.status === "rejected" ? '<p><button class="link" data-page="3">Modifica regole AI</button></p>' : ""}
+    <div class="actions"><button data-close>Chiudi</button>
+    ${item.url ? `<a class="button primary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Apri su ${esc(markets[item.market])} ↗</a>` : ""}</div>`;
   dialog.showModal();
 }
 
@@ -150,7 +162,7 @@ function searches() {
       const poll = home.polls[s.id];
       const info = !s.active ? "In pausa" : !poll ? "In attesa" : (poll.failed?"Errore · ":"Controllata · ")+timestamp(poll.at);
       return `<div class="row search"><div class="grow"><b>${esc(s.name || new URL(s.url).hostname)}</b> · <small>${info}</small>
-        <br><small>${esc(s.url)}</small></div><button class="link" data-edit="${i}">Modifica</button>
+        <br><small>${esc(s.url)}</small></div><button class="secondary" data-edit="${i}">Modifica</button>
         <button data-toggle="${i}">${s.active?"Pausa":"Riattiva"}</button></div>`;
     }).join("")}</section>`;
 }
@@ -183,7 +195,7 @@ function show(index,status) {
   sequence++;
   dialog.close();
   page = index;
-  $("#notice").textContent = saved;
+  notify(saved);
   $("nav").innerHTML = pages.map((p,i)=>`<button data-page="${i}" ${i===page?'class="active" aria-current="page"':""}>${p}</button>`).join("");
   main.innerHTML = (page ? `<div class="row top"><h1>${pages[page]}</h1>${page===2 ? `<button class="primary" data-edit="${config.searches.length}">+ Nuova ricerca</button>` : ""}</div>` : "") +
     [overview,listings,searches,preferences][page](status);
@@ -198,7 +210,7 @@ async function save(body) {
     : "Salvato su disco. Riavvia il bot per applicare le modifiche.";
   dialog.close();
   if (page===2) show(2);
-  $("#notice").textContent = saved;
+  notify(saved);
 }
 
 const botStates = {
@@ -231,14 +243,14 @@ $("#controls").addEventListener("click", async event=>{
   renderStatus({start:"starting",restart:"restarting",stop:"stopping"}[action]);
   const revision = config?.revision;
   saved = "";
-  $("#notice").textContent = "";
+  notify("");
   try {
     await api(action,{});
     if (revision === config?.revision) {
       saved = {start:"Bot avviato.",restart:"Bot riavviato con le impostazioni salvate.",
                stop:"Bot fermato. La coda è stata conservata."}[action];
     }
-    $("#notice").textContent = saved;
+    notify(saved);
     await refresh();
   } catch (error) {
     saved = error.message;
@@ -304,7 +316,7 @@ async function refresh() {
   [config,home]=data;
   if (!$("nav button")) show(0);
   else {
-    $("#notice").textContent=saved;
+    notify(saved);
     main.innerHTML=overview();
   }
 }

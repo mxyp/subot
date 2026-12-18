@@ -16,9 +16,9 @@ body{max-width:1000px;margin:20px auto;background:#fffdf7;color:#203735;font:15p
 .wrap,.row,nav,.entry,.filters,.cards{display:flex;align-items:center;gap:14px}
 .wrap,.row{justify-content:space-between}
 .wrap{background:#103e3d;color:white;padding:0 18px}
-button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #c5d3ca;padding:7px 10px;border-radius:3px;min-width:0}
+button,.button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #c5d3ca;padding:7px 10px;border-radius:3px;min-width:0}
 button,select{cursor:pointer}
-button:hover{background:#e6f0eb}
+button:hover,.button:hover{background:#e6f0eb}
 nav{gap:22px}
 nav button,.link,.badge,.cards,.price{font:600 13px "Segoe UI",sans-serif}
 nav button,.link,.entry,.cards button{background:none;border:none;border-radius:0;padding:0}
@@ -39,6 +39,8 @@ nav .active,nav button:hover{color:#ffb894;border-color:currentColor;background:
 .link:hover{text-decoration:underline;background:none}
 .primary{background:#edaa88;border-color:#d88e70;font-weight:600}
 .primary:hover{background:#f7c2a8}
+.secondary{background:#e6f0eb;border-color:#95b9ac;color:var(--green);font-weight:600}
+.secondary:hover{background:#cdebdc}
 small,label,footer{font-size:13px;color:var(--muted)}
 h1,h2,p{margin:0}
 h1{font-size:20px}
@@ -95,20 +97,25 @@ nav button{font-size:clamp(11px,3.3vw,13px)}
 .top,.top:has(.dot){padding:10px;flex-wrap:wrap}
 }
 
-#notice:not(:empty){padding:12px 20px;background:#f8e8dc;color:#74361d}
+#notice{display:flex;align-items:center;gap:12px;padding:12px 20px;background:#f8e8dc;color:#74361d}
+#notice[hidden]{display:none}
+#notice span{flex:1}
+#notice button{background:none;border:none;color:inherit;font-size:20px;line-height:1;padding:0 4px}
+#notice button:hover{background:#f0d4c2}
 .empty{padding:24px 12px;color:var(--muted);text-align:center}
 .placeholder{background:#e6f0eb;display:grid;place-items:center;color:#17615a;font-weight:600}
 a{color:var(--green)}
-dialog p,dialog .row,dialog a{margin-top:14px;overflow-wrap:anywhere}
-dialog a{display:block}
-dialog .close{float:right;margin-left:12px}
+dialog p,dialog .row,dialog .actions{margin-top:14px;overflow-wrap:anywhere}
+dialog .actions{display:flex;justify-content:space-between;gap:12px;margin-top:20px}
+.button{display:inline-block;text-decoration:none}
 .filters{gap:8px}
-.search{padding:16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.search{padding:11px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.search:hover{background:#e6f0eb}
 .search .grow{flex-basis:50%}
 .pager{padding:12px 0}
 #rules{margin-top:24px;border-top:1px solid var(--line);padding-top:16px}
 button:disabled{opacity:.55;cursor:default}
-@media(max-width:700px){.filters>*{flex-basis:100%}.search .grow{flex-basis:100%}.row{flex-wrap:wrap}}
+@media(max-width:700px){.filters>*{flex-basis:100%}.search{padding:10px}.search .grow{flex-basis:100%}.row{flex-wrap:wrap}}
 </style>
 <header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span>Osservatorio annunci</span></div><div class="wrap"><nav></nav><div id="controls">
   <span id="bot-state" role="status">Verifica…</span>
@@ -116,7 +123,7 @@ button:disabled{opacity:.55;cursor:default}
   <button id="restart" hidden>Riavvia bot</button>
   <button id="stop" hidden>Ferma bot</button>
 </div></div></header>
-<div id="notice" role="status"></div><main></main>
+<div id="notice" hidden><span role="status"></span><button type="button" aria-label="Chiudi notifica">×</button></div><main></main>
 <footer>Subot · Dashboard locale</footer>
 <dialog></dialog>
 <script src="/app.js"></script>
