@@ -1,4 +1,3 @@
-import fcntl
 import os
 import signal
 import tempfile
@@ -365,8 +364,7 @@ class WorkerTests(unittest.TestCase):
     ):
         with tempfile.TemporaryDirectory() as directory:
             state_path = os.path.join(directory, "state.sqlite3")
-            with open(state_path, "a+") as lock_file:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with runner._worker_state_lock(state_path):
                 with patch("subot_core.runner.StateStore") as state_store:
                     with self.assertRaises(SystemExit) as raised:
                         runner.run_worker_process(
@@ -404,14 +402,14 @@ class WorkerTests(unittest.TestCase):
                         state_path,
                     )
 
-            with open(state_path, "a+") as contender:
-                fcntl.flock(contender.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with runner._worker_state_lock(state_path):
+                pass
 
     @staticmethod
     def _assert_state_lock_held(state_path):
-        with open(state_path, "a+") as contender:
-            with unittest.TestCase().assertRaises(BlockingIOError):
-                fcntl.flock(contender.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with unittest.TestCase().assertRaises(SystemExit):
+            with runner._worker_state_lock(state_path):
+                pass
         return None
 
 

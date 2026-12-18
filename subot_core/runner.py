@@ -12,7 +12,11 @@ import time
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 from curl_cffi.requests.exceptions import RequestException
 
@@ -91,19 +95,21 @@ def _ignore_sigint_in_child():
 def _worker_state_lock(state_path):
     """Hold the exclusive worker lock for the lifetime of a worker.
 
-    The lock is placed on the SQLite state path itself so a second supervisor
-    using the same state database cannot recover and process claims while the
-    original worker is still alive.  ``flock`` is released automatically when
-    the descriptor closes after a normal return or an abnormal process exit.
+    On POSIX the lock is placed on the SQLite state path itself so a second
+    supervisor using the same state database cannot recover and process
+    claims while the original worker is still alive.  ``flock`` is released
+    automatically when the descriptor closes after a normal return or an
+    abnormal process exit.
+
+    Windows byte-range locks are mandatory and would block SQLite's own reads
+    of the database file, so there the lock lives on a sibling ``.lock`` file.
     """
 
-    with open(state_path, "a+") as lock_file:
+    lock_path = state_path if fcntl is not None else state_path + ".lock"
+    with open(lock_path, "a+") as lock_file:
         try:
-            fcntl.flock(
-                lock_file.fileno(),
-                fcntl.LOCK_EX | fcntl.LOCK_NB,
-            )
-        except (BlockingIOError, OSError) as error:
+            _lock_exclusive(lock_file)
+        except OSError as error:
             LOGGER.error(
                 "worker lock unavailable state_path=%s",
                 state_path,
@@ -113,7 +119,23 @@ def _worker_state_lock(state_path):
         try:
             yield
         finally:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            _unlock(lock_file)
+
+
+def _lock_exclusive(lock_file):
+    if fcntl is not None:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        lock_file.seek(0)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def _unlock(lock_file):
+    if fcntl is not None:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    else:
+        lock_file.seek(0)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def poll_search_once(search_url, store, dry_run, stats):

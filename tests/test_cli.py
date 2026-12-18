@@ -47,6 +47,12 @@ class MainTests(unittest.TestCase):
         )
         self.initialize_state = initialize_state_patcher.start()
         self.addCleanup(initialize_state_patcher.stop)
+        # prompts/rules.md is a local, untracked file; do not depend on it.
+        prompts_patcher = patch(
+            "subot_core.cli.load_llm_prompts", return_value=("system", "rules")
+        )
+        prompts_patcher.start()
+        self.addCleanup(prompts_patcher.stop)
         self.cfg = {
             "search_urls": [
                 "https://www.subito.it/annunci-italia/vendita/usato/",

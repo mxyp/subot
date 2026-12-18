@@ -4,7 +4,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping
-from urllib.parse import quote
+from pathlib import Path
 
 from .models import (
     JobStatus,
@@ -83,13 +83,9 @@ class StateStore:
         connection_options = {}
         if read_only:
             # SQLite's URI mode=ro opens an existing database without creating
-            # a missing file. Quoting the path also handles spaces and URI
-            # punctuation in temporary or deployment directories.
-            connection_path = (
-                "file:"
-                + quote(os.path.abspath(self.path), safe="/")
-                + "?mode=ro"
-            )
+            # a missing file. as_uri() quotes spaces and URI punctuation and
+            # also produces a valid URI for Windows drive-letter paths.
+            connection_path = Path(os.path.abspath(self.path)).as_uri() + "?mode=ro"
             connection_options["uri"] = True
 
         self.connection = sqlite3.connect(
