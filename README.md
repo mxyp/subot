@@ -37,13 +37,13 @@ python -m dashboard
 ```
 
 Open <http://127.0.0.1:8765/> (change the port with `--port`). Add your
-searches in **Ricerche**, the notification and AI settings in
-**Impostazioni** and the listings you want in **Regole AI**, then click
-**Avvia bot**.
+searches in **Searches**, the notification and AI settings in
+**Settings** and the listings you want in **AI rules**, then click
+**Start bot**. The menu in the top right switches the dashboard to Italian.
 
-**Avvia bot** starts `subot.py` in the background and writes its log to
-`subot.log`. The bot keeps running if you close the dashboard. **Ferma bot**
-stops it after it finishes the work already queued. **Riavvia bot** reloads the
+**Start bot** starts `subot.py` in the background and writes its log to
+`subot.log`. The bot keeps running if you close the dashboard. **Stop bot**
+stops it after it finishes the work already queued. **Restart bot** reloads the
 settings but not the code: after updating subot, restart the process itself.
 
 If the bot runs as a [systemd service](#run-as-a-systemd-service-linux), let
@@ -103,7 +103,7 @@ administrator privileges:
 sudo loginctl enable-linger "$USER"
 ```
 
-From now on systemd starts the bot. Do not also start it with **Avvia bot**
+From now on systemd starts the bot. Do not also start it with **Start bot**
 or `python subot.py`: that runs a second copy outside the service, without
 automatic restart and without logging to the journal.
 
@@ -112,8 +112,8 @@ started by systemd:
 
 | To                | Terminal                                  | Dashboard         |
 | ----------------- | ----------------------------------------- | ----------------- |
-| Reload settings   | `systemctl --user restart subot.service`  | **Riavvia bot**   |
-| Stop              | `systemctl --user stop subot.service`     | **Ferma bot**     |
+| Reload settings   | `systemctl --user restart subot.service`  | **Restart bot**   |
+| Stop              | `systemctl --user stop subot.service`     | **Stop bot**      |
 | Start again       | `systemctl --user start subot.service`    | not available     |
 | Load updated code | `systemctl --user restart subot.service`  | not available     |
 

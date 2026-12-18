@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Subot</title>
@@ -9,6 +9,7 @@
 .mast{display:flex;align-items:center;gap:10px;padding:17px 18px;background:#fffdf7;color:#103e3d}
 .mast strong{font:700 34px/1 Georgia,serif;letter-spacing:-1.6px}
 .mast span{border-left:1px solid #c5d3ca;padding-left:14px;margin-left:4px;font:14px/1.5 "Segoe UI",sans-serif;color:#596c67}
+#lang{margin-left:auto;padding:3px 6px;font:600 12px "Segoe UI",sans-serif;color:#596c67;border-color:#dfe6de}
 @media(max-width:400px){.mast span{font-size:12px;padding-left:9px}.mast{gap:6px;padding:14px 10px}}
 
 :root{scrollbar-gutter:stable;color-scheme:light;--line:#dfe6de;--muted:#596c67;--green:#17615a;background:#eaece6}
@@ -145,14 +146,15 @@ label select{width:100%;display:block;margin-top:6px}
 form .row{align-items:end}
 @media(max-width:700px){.filters>*{flex-basis:100%}.search{padding:10px}.search .grow{flex-basis:100%}.row{flex-wrap:wrap}}
 </style>
-<header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span>Osservatorio annunci</span></div><div class="wrap"><nav></nav><div id="controls">
-  <span id="bot-state" role="status">Verifica…</span>
-  <button id="start" hidden>Avvia bot</button>
-  <button id="restart" hidden>Riavvia bot</button>
-  <button id="stop" hidden>Ferma bot</button>
+<header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span data-text="Osservatorio annunci">Osservatorio annunci</span>
+  <select id="lang" data-label="Lingua" aria-label="Lingua"><option value="en">EN</option><option value="it">IT</option></select></div><div class="wrap"><nav></nav><div id="controls">
+  <span id="bot-state" role="status" data-text="Verifica…">Verifica…</span>
+  <button id="start" hidden data-text="Avvia bot">Avvia bot</button>
+  <button id="restart" hidden data-text="Riavvia bot">Riavvia bot</button>
+  <button id="stop" hidden data-text="Ferma bot">Ferma bot</button>
 </div></div></header>
-<div id="notice" hidden><span role="status"></span><button type="button" aria-label="Chiudi notifica">×</button></div><main></main>
-<footer>Subot · Dashboard locale</footer>
+<div id="notice" hidden><span role="status"></span><button type="button" data-label="Chiudi notifica" aria-label="Chiudi notifica">×</button></div><main></main>
+<footer data-text="Subot · Dashboard locale">Subot · Dashboard locale</footer>
 <dialog></dialog>
 <script src="/app.js"></script>
 </html>
