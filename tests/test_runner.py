@@ -16,6 +16,17 @@ class QueuedPollingTests(unittest.TestCase):
     def setUp(self):
         self.search_url = "https://www.subito.it/annunci-italia/vendita/usato/"
 
+    @patch("subot_core.runner.poll_search_once", side_effect=[None, ValueError(), None])
+    def test_last_poll_tracks_failure_and_recovery_but_skips_dry_run(self, poll):
+        with StateStore(":memory:") as store:
+            query = "SELECT failed FROM last_polls WHERE search_key = ?"
+            key = (runner.search_key(self.search_url),)
+            runner.run_queued_search(self.search_url, 1, 1, store, True)
+            self.assertIsNone(store.connection.execute(query, key).fetchone())
+            for expected in (1, 0):
+                runner.run_queued_search(self.search_url, 1, 1, store, False)
+                self.assertEqual(store.connection.execute(query, key).fetchone()[0], expected)
+
     @patch("subot_core.subito.extract_items")
     @patch("subot_core.subito.fetch_page", return_value="html")
     def test_later_poll_queues_new_priced_listing_without_notifying(

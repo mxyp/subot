@@ -215,6 +215,8 @@ def run_queued_search(search_url, search_number, search_count, store, dry_run):
             url_origin(search_url),
             type(error).__name__,
         )
+    if not dry_run:
+        store.record_poll(search_key(search_url), bool(stats.failures))
     return stats
 
 
