@@ -56,6 +56,23 @@ class FetchPageTests(unittest.TestCase):
         get.return_value.raise_for_status.assert_called_once_with()
 
 
+class ParsePriceTests(unittest.TestCase):
+    def price(self, key):
+        return subito.parse_price({"/price": {"values": [{"key": key}]}})
+
+    def test_reads_italian_thousands_separator(self):
+        self.assertEqual(self.price("1.200 \u20ac"), 1200.0)
+        self.assertEqual(self.price("12.345.678"), 12345678.0)
+
+    def test_reads_decimal_comma(self):
+        self.assertEqual(self.price("1.200,50 \u20ac"), 1200.5)
+        self.assertEqual(self.price("12,5"), 12.5)
+
+    def test_keeps_decimal_point_that_is_not_a_thousands_group(self):
+        self.assertEqual(self.price("12.50"), 12.5)
+        self.assertEqual(self.price("200"), 200.0)
+
+
 class ParseItemTests(unittest.TestCase):
     def test_normalizes_subito_item_with_namespaced_id(self):
         item = {

@@ -8,6 +8,7 @@ prompts/rules.md
 state.sqlite3
 state.sqlite3-shm
 state.sqlite3-wal
+state.sqlite3.lock
 __pycache__/
 *.py[cod]
 .venv/

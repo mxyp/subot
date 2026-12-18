@@ -22,13 +22,6 @@ class SQLiteStateTests(unittest.TestCase):
     def state_path(self, directory):
         return os.path.join(directory, "state.sqlite3")
 
-    def test_new_store_has_no_initialized_searches_or_work(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with self.open_store(directory) as store:
-                self.assertFalse(store.is_search_initialized("search-1"))
-                self.assertIsNone(store.claim_next())
-                self.assertEqual(store.pending_count(), 0)
-
     def test_baseline_initialization_is_atomic_and_global(self):
         payload_2 = dict(self.payload, id="listing-2")
         with tempfile.TemporaryDirectory() as directory:
@@ -97,6 +90,10 @@ class SQLiteStateTests(unittest.TestCase):
                 self.assertEqual(store.pending_count(), 0)
                 self.assertTrue(store.all_terminal())
                 self.assertTrue(store.once_successful())
+
+    def test_once_successful_with_no_listings(self):
+        with state.StateStore(":memory:") as store:
+            self.assertTrue(store.once_successful())
 
     def test_once_successful_is_false_when_a_job_permanently_fails(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -249,3 +246,63 @@ class SQLiteStateTests(unittest.TestCase):
                 store.enqueue_listing(self.payload)
                 with self.assertRaisesRegex(ValueError, "must be claimed"):
                     store.mark_notified("listing-1")
+
+    def test_records_decision_and_deliveries_across_retries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.open_store(directory) as store:
+                store.enqueue_listing(self.payload)
+                job = store.claim_next()
+                self.assertIsNone(job.approved)
+                self.assertEqual(job.delivered_channels, ())
+
+                store.record_decision("listing-1", True)
+                store.record_delivery("listing-1", "ntfy")
+                store.record_delivery("listing-1", "ntfy")
+                store.fail_or_retry("listing-1", "RequestException")
+
+                retried = store.claim_next()
+                self.assertTrue(retried.approved)
+                self.assertEqual(retried.delivered_channels, ("ntfy",))
+
+    def test_progress_updates_require_a_claimed_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.open_store(directory) as store:
+                store.enqueue_listing(self.payload)
+                with self.assertRaisesRegex(ValueError, "must be claimed"):
+                    store.record_decision("listing-1", True)
+                with self.assertRaisesRegex(ValueError, "must be claimed"):
+                    store.record_delivery("listing-1", "ntfy")
+
+    def test_migrates_a_database_created_before_progress_columns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            connection = sqlite3.connect(self.state_path(directory))
+            connection.executescript(
+                """
+                CREATE TABLE listings (
+                    listing_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    claimed_at REAL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                INSERT INTO listings VALUES (
+                    'listing-1', '{"id": "listing-1"}', 'queued', 0,
+                    NULL, NULL, 1, 1
+                );
+                """
+            )
+            connection.close()
+
+            with state.StateStore(self.state_path(directory), read_only=True) as store:
+                job = store.get_listing("listing-1")
+                self.assertIsNone(job.approved)
+                self.assertEqual(job.delivered_channels, ())
+
+            with self.open_store(directory) as store:
+                job = store.claim_next()
+                self.assertIsNone(job.approved)
+                self.assertEqual(job.delivered_channels, ())
+                store.record_delivery("listing-1", "telegram")

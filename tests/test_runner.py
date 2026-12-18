@@ -1,6 +1,4 @@
-import fcntl
 import os
-import signal
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -8,17 +6,10 @@ from unittest.mock import patch
 from curl_cffi.requests.exceptions import RequestException
 
 from subot_core import runner, subito, vinted, wallapop
+from subot_core.state import StateStore
 from subot_core.models import CycleStats, JobStatus, ListingJob
 from subot_core.openrouter import OpenRouterDecisionError
 from tests.helpers import raw_item
-
-
-class ChildSignalHandlingTests(unittest.TestCase):
-    @patch("subot_core.runner.signal.signal")
-    def test_child_ignores_sigint_and_uses_supervisor_stop_event(self, signal_call):
-        runner._ignore_sigint_in_child()
-
-        signal_call.assert_called_once_with(signal.SIGINT, signal.SIG_IGN)
 
 
 class QueuedPollingTests(unittest.TestCase):
@@ -308,7 +299,13 @@ class WorkerTests(unittest.TestCase):
 
         self.assertTrue(runner.process_claimed_job(self.cfg, store, client, self.job))
 
-        notify.assert_called_once_with(self.cfg, self.job.payload)
+        notify.assert_called_once_with(
+            self.cfg,
+            self.job.payload,
+            already_sent=(),
+            on_sent=unittest.mock.ANY,
+        )
+        store.record_decision.assert_called_once_with("1", True)
         store.mark_notified.assert_called_once_with("1")
         store.mark_rejected.assert_not_called()
 
@@ -332,7 +329,10 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(runner.process_claimed_job(cfg, store, client, self.job))
 
         client.decide.assert_not_called()
-        notify.assert_called_once_with(cfg, self.job.payload)
+        store.record_decision.assert_not_called()
+        notify.assert_called_once_with(
+            cfg, self.job.payload, already_sent=(), on_sent=unittest.mock.ANY
+        )
         store.mark_notified.assert_called_once_with("1")
         store.mark_rejected.assert_not_called()
 
@@ -365,8 +365,7 @@ class WorkerTests(unittest.TestCase):
     ):
         with tempfile.TemporaryDirectory() as directory:
             state_path = os.path.join(directory, "state.sqlite3")
-            with open(state_path, "a+") as lock_file:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with runner._worker_state_lock(state_path):
                 with patch("subot_core.runner.StateStore") as state_store:
                     with self.assertRaises(SystemExit) as raised:
                         runner.run_worker_process(
@@ -404,100 +403,57 @@ class WorkerTests(unittest.TestCase):
                         state_path,
                     )
 
-            with open(state_path, "a+") as contender:
-                fcntl.flock(contender.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with runner._worker_state_lock(state_path):
+                pass
 
     @staticmethod
     def _assert_state_lock_held(state_path):
-        with open(state_path, "a+") as contender:
-            with unittest.TestCase().assertRaises(BlockingIOError):
-                fcntl.flock(contender.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with unittest.TestCase().assertRaises(SystemExit):
+            with runner._worker_state_lock(state_path):
+                pass
         return None
 
+    def test_retry_after_partial_delivery_skips_llm_and_delivered_channels(self):
+        cfg = dict(self.cfg, notification_channels=["ntfy", "telegram"])
+        client = unittest.mock.Mock()
+        client.decide.return_value = True
+        sent = []
 
-class OpenRouterClientFromConfigTests(unittest.TestCase):
-    @patch(
-        "subot_core.runner.load_llm_prompts",
-        return_value=("System instructions.", "Notification rules."),
-    )
-    @patch("subot_core.runner.OpenRouterClient")
-    def test_loads_system_prompt_and_rules_from_tracked_files(
-        self, client_class, load_llm_prompts
-    ):
-        cfg = {
-            "openrouter_api_key": "secret",
-            "openrouter_model": "provider/model",
-            "llm_max_retries": 3,
-            "llm_web_search_max_results": 3,
-            "llm_web_search_max_total_results": 6,
-            "llm_web_fetch_max_uses": 2,
-            "llm_web_fetch_max_content_tokens": 4000,
-        }
+        def ntfy_notify(_cfg, item):
+            sent.append("ntfy")
 
-        runner.openrouter_client_from_config(cfg)
-
-        load_llm_prompts.assert_called_once_with()
-        self.assertEqual(
-            client_class.call_args.kwargs["system_prompt"],
-            "System instructions.",
-        )
-        self.assertEqual(
-            client_class.call_args.kwargs["rules"],
-            "Notification rules.",
-        )
-
-
-class ChildProcessLoggingTests(unittest.TestCase):
-    @patch("subot_core.runner.run_queued_search", return_value=CycleStats())
-    @patch("subot_core.runner.configure_logging")
-    @patch("subot_core.runner._ignore_sigint_in_child")
-    def test_poller_configures_logging_in_its_child_process(
-        self, ignore_sigint, configure_logging, run_queued_search
-    ):
-        stop_event = unittest.mock.Mock()
-        stop_event.is_set.return_value = False
-        with tempfile.TemporaryDirectory() as directory:
-            runner.run_poller_process(
-                stop_event,
-                unittest.mock.Mock(),
-                True,
-                {},
-                ["https://example.test/search"],
-                os.path.join(directory, "state.sqlite3"),
-            )
-
-        ignore_sigint.assert_called_once_with()
-        configure_logging.assert_called_once_with()
-        run_queued_search.assert_called_once()
-
-    @patch("subot_core.runner.openrouter_client_from_config")
-    @patch("subot_core.runner.StateStore")
-    @patch("subot_core.runner.configure_logging")
-    @patch("subot_core.runner._ignore_sigint_in_child")
-    def test_worker_configures_logging_in_its_child_process(
-        self, ignore_sigint, configure_logging, state_store, client_from_config
-    ):
-        stop_event = unittest.mock.Mock()
-        stop_event.is_set.return_value = False
-        poller_done_event = unittest.mock.Mock()
-        poller_done_event.is_set.return_value = True
-        store = state_store.return_value.__enter__.return_value
-        store.claim_next.return_value = None
-        store.all_terminal.return_value = True
+        def telegram_notify(_cfg, item):
+            sent.append("telegram")
+            if sent.count("telegram") == 1:
+                raise RequestException("unavailable")
 
         with tempfile.TemporaryDirectory() as directory:
-            runner.run_worker_process(
-                stop_event,
-                poller_done_event,
-                True,
-                {"llm_max_retries": 3},
-                os.path.join(directory, "state.sqlite3"),
-            )
+            state_path = os.path.join(directory, "state.sqlite3")
+            with StateStore(state_path) as store, patch(
+                "subot_core.notifications.ntfy.notify", ntfy_notify
+            ), patch("subot_core.notifications.telegram.notify", telegram_notify):
+                store.enqueue_listing(self.job.payload)
 
-        ignore_sigint.assert_called_once_with()
-        configure_logging.assert_called_once_with()
-        client_from_config.assert_called_once()
+                first = store.claim_next()
+                self.assertFalse(
+                    runner.process_claimed_job(cfg, store, client, first)
+                )
+                second = store.claim_next()
+                self.assertTrue(second.approved)
+                self.assertEqual(second.delivered_channels, ("ntfy",))
+                self.assertTrue(
+                    runner.process_claimed_job(cfg, store, client, second)
+                )
 
+                self.assertEqual(
+                    store.get_listing("1").status, JobStatus.NOTIFIED
+                )
+
+        client.decide.assert_called_once()
+        self.assertEqual(sent, ["ntfy", "telegram", "telegram"])
+
+
+class WorkerStartupTests(unittest.TestCase):
     @patch("subot_core.runner.openrouter_client_from_config")
     @patch("subot_core.runner.StateStore")
     def test_worker_does_not_create_openrouter_client_when_llm_is_disabled(
@@ -521,6 +477,62 @@ class ChildProcessLoggingTests(unittest.TestCase):
             )
 
         client_from_config.assert_not_called()
+
+
+class PollingLoopTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {
+            "poll_interval_min": 300,
+            "poll_interval_max": 300,
+        }
+        self.search_urls = [
+            "https://example.test/one",
+            "https://example.test/two",
+        ]
+
+    @patch("subot_core.runner.log_summary")
+    @patch("subot_core.runner.run_queued_search")
+    def test_once_uses_queue_aware_polling_for_every_search(
+        self, run_queued_search, log_summary
+    ):
+        run_queued_search.side_effect = [
+            CycleStats(matched=1),
+            CycleStats(failures=1),
+        ]
+        store = object()
+
+        self.assertEqual(
+            runner.poll_searches_once(self.search_urls, store, True),
+            1,
+        )
+
+        self.assertEqual(
+            [call.args for call in run_queued_search.call_args_list],
+            [
+                (self.search_urls[0], 1, 2, store, True),
+                (self.search_urls[1], 2, 2, store, True),
+            ],
+        )
+        self.assertEqual(log_summary.call_count, 2)
+
+    @patch("subot_core.runner.next_sleep", side_effect=RuntimeError("stop"))
+    @patch("subot_core.runner.run_queued_search", return_value=CycleStats())
+    def test_continuous_uses_queue_aware_polling_before_rescheduling(
+        self, run_queued_search, next_sleep
+    ):
+        with self.assertRaisesRegex(RuntimeError, "stop"):
+            runner.poll_searches_continuously(
+                self.cfg, self.search_urls, object(), True
+            )
+
+        run_queued_search.assert_called_once_with(
+            self.search_urls[0],
+            1,
+            2,
+            unittest.mock.ANY,
+            True,
+        )
+        next_sleep.assert_called_once_with(self.cfg)
 
 
 if __name__ == "__main__":

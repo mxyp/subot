@@ -4,6 +4,9 @@ import re
 from curl_cffi import requests
 
 
+_THOUSANDS_RE = re.compile(r"\d{1,3}(?:\.\d{3})+")
+
+
 def fetch_page(url):
     headers = {
         "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
@@ -47,6 +50,9 @@ def parse_price(features):
         return None
     if "," in s:
         s = s.replace(".", "").replace(",", ".")
+    elif _THOUSANDS_RE.fullmatch(s):
+        # Italian thousands separators: "1.200" is 1200, not 1.2.
+        s = s.replace(".", "")
     try:
         return float(s)
     except ValueError:

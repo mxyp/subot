@@ -26,6 +26,10 @@ class ListingJob:
     claimed_at: float | None = None
     created_at: float | None = None
     updated_at: float | None = None
+    # Progress kept across retries so a failed delivery does not repeat the
+    # LLM decision or resend to channels that already received the listing.
+    approved: bool | None = None
+    delivered_channels: tuple[str, ...] = ()
 
 
 @dataclass

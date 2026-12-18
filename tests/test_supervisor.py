@@ -19,11 +19,10 @@ class FakeEvent:
 
 
 class FakeProcess:
-    def __init__(self, *, name, target, args, kwargs, alive_sequence=()):
+    def __init__(self, *, name, target, args, alive_sequence=()):
         self.name = name
         self.target = target
         self.args = args
-        self.kwargs = kwargs
         self.started = False
         self.terminated = False
         self.killed = False
@@ -40,6 +39,9 @@ class FakeProcess:
         self._is_alive_calls += 1
         if self._alive_sequence:
             self._alive = self._alive_sequence.pop(0)
+        if not self._alive and self.exitcode is None:
+            # A real Process always has an exit code once it has stopped.
+            self.exitcode = 0
         return self._alive
 
     def join(self, timeout=None):
@@ -61,12 +63,11 @@ class ProcessFactory:
         self.processes = []
         self.alive_sequences = {}
 
-    def __call__(self, *, name, target, args, kwargs):
+    def __call__(self, *, name, target, args):
         process = FakeProcess(
             name=name,
             target=target,
             args=args,
-            kwargs=kwargs,
             alive_sequence=self.alive_sequences.get(name, ()),
         )
         self.processes.append(process)

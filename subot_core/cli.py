@@ -3,7 +3,6 @@
 import argparse
 import logging
 import os
-import time
 
 from .config import (
     get_openrouter_settings,
@@ -12,7 +11,6 @@ from .config import (
     get_search_urls,
     llm_enabled,
     load_config,
-    next_sleep,
     poll_interval_bounds,
     url_origin,
     validate_notification_settings,
@@ -20,9 +18,9 @@ from .config import (
 from .logging_config import configure_logging
 from .prompts import load_llm_prompts
 from .runner import (
-    log_summary,
+    poll_searches_continuously,
+    poll_searches_once,
     run_poller_process,
-    run_queued_search,
     run_worker_process,
     source_for_url,
 )
@@ -72,57 +70,6 @@ def queue_is_successful(state_path, failure_boundary=0):
         return store.once_successful(failure_boundary)
 
 
-def run_dry_run_once(search_urls, store):
-    """Poll every search once through the read-only queue path."""
-
-    failures = 0
-    search_count = len(search_urls)
-    for index, search_url in enumerate(search_urls, start=1):
-        stats = run_queued_search(
-            search_url,
-            index,
-            search_count,
-            store,
-            True,
-        )
-        failures += stats.failures
-        log_summary(stats, index, search_count, search_url, None)
-    return 1 if failures else 0
-
-
-def run_dry_run_continuously(cfg, search_urls, store):
-    """Continuously poll searches through a read-only queue path."""
-
-    poll_interval_bounds(cfg)
-    search_count = len(search_urls)
-    now = time.monotonic()
-    deadlines = {index: now for index in range(search_count)}
-
-    while True:
-        search_index = min(deadlines, key=deadlines.get)
-        delay = deadlines[search_index] - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-
-        search_url = search_urls[search_index]
-        stats = run_queued_search(
-            search_url,
-            search_index + 1,
-            search_count,
-            store,
-            True,
-        )
-        sleep_seconds = next_sleep(cfg)
-        deadlines[search_index] = time.monotonic() + sleep_seconds
-        log_summary(
-            stats,
-            search_index + 1,
-            search_count,
-            search_url,
-            sleep_seconds,
-        )
-
-
 def open_dry_run_state(state_path):
     """Open existing SQLite state read-only, or use an ephemeral store."""
 
@@ -169,12 +116,14 @@ def main():
     if args.dry_run:
         with open_dry_run_state(STATE_PATH) as store:
             if args.once:
-                return run_dry_run_once(search_urls, store)
-            return run_dry_run_continuously(cfg, search_urls, store)
+                return 1 if poll_searches_once(search_urls, store, True) else 0
+            return poll_searches_continuously(cfg, search_urls, store, True)
 
     # Validate in the parent before child processes are created.  This keeps
     # configuration errors deterministic and avoids logging sensitive values.
     validate_notification_settings(cfg)
+    if not args.once:
+        poll_interval_bounds(cfg)
     if llm_enabled(cfg):
         get_openrouter_settings(cfg)
         load_llm_prompts()

@@ -168,8 +168,19 @@ def get_openrouter_settings(cfg):
 
 
 def poll_interval_bounds(cfg):
-    lo = int(cfg["poll_interval_min"])
-    hi = int(cfg["poll_interval_max"])
+    """Return validated ``(min, max)`` polling intervals in seconds."""
+
+    bounds = []
+    for name in ("poll_interval_min", "poll_interval_max"):
+        value = cfg.get(name)
+        # Numeric strings and floats were accepted before; keep them working.
+        try:
+            if isinstance(value, bool):
+                raise TypeError
+            bounds.append(int(value))
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"{name} must be an integer") from error
+    lo, hi = bounds
     if lo > hi:
         raise ValueError("poll_interval_min must not exceed poll_interval_max")
     if lo < 1:

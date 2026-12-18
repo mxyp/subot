@@ -174,11 +174,8 @@ class ParseItemTests(unittest.TestCase):
         self.assertEqual(item["town"], "")
         self.assertEqual(item["city"], "7")
 
-    def test_town_and_city_are_always_present(self):
         item = wallapop.parse_item(raw_wallapop_item("aaa111", location=None))
-        self.assertEqual(item["town"], "")
-        self.assertEqual(item["city"], "")
-
+        self.assertEqual((item["town"], item["city"]), ("", ""))
 
 class FetchPageTests(unittest.TestCase):
     @patch("subot_core.wallapop.requests.get")
