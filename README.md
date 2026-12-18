@@ -1,7 +1,11 @@
 # subot
 
-Polls Subito.it, Vinted.it and Wallapop searches and sends new listings to
+Polls **Subito.it**, **Vinted.it** and **Wallapop** searches, then selects and sends new listings to
 ntfy and/or Telegram. An LLM can optionally filter them first.
+
+<p align="center">
+  <a href="assets/dashboard.png"><img src="assets/dashboard.png" alt="The subot dashboard" width="320"></a>
+</p>
 
 You can set it up and run it in two ways:
 
