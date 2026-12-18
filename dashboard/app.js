@@ -145,7 +145,7 @@ async function filter() {
 }
 
 function searches() {
-  return `<section><button class="primary" data-edit="${config.searches.length}">+ Nuova ricerca</button>
+  return `<section>
     ${config.searches.map((s,i)=>{
       const poll = home.polls[s.id];
       const info = !s.active ? "In pausa" : !poll ? "In attesa" : (poll.failed?"Errore · ":"Controllata · ")+timestamp(poll.at);
@@ -185,7 +185,7 @@ function show(index,status) {
   page = index;
   $("#notice").textContent = saved;
   $("nav").innerHTML = pages.map((p,i)=>`<button data-page="${i}" ${i===page?'class="active" aria-current="page"':""}>${p}</button>`).join("");
-  main.innerHTML = (page ? `<div class="top"><h1>${pages[page]}</h1></div>` : "") +
+  main.innerHTML = (page ? `<div class="row top"><h1>${pages[page]}</h1>${page===2 ? `<button class="primary" data-edit="${config.searches.length}">+ Nuova ricerca</button>` : ""}</div>` : "") +
     [overview,listings,searches,preferences][page](status);
   if (page===1) filter().catch(report);
   window.scrollTo(0,0);
