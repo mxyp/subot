@@ -43,8 +43,9 @@ searches in **Searches**, the notification and AI settings in
 
 **Start bot** starts `subot.py` in the background and writes its log to
 `subot.log`. The bot keeps running if you close the dashboard. **Stop bot**
-stops it after it finishes the work already queued. **Restart bot** reloads the
-settings but not the code: after updating subot, restart the process itself.
+requests a graceful shutdown. Pending listings stay in the database and
+processing resumes on the next start. **Restart bot** reloads the settings.
+After updating subot, restart the process itself to load the new code.
 
 If the bot runs as a [systemd service](#run-as-a-systemd-service-linux), let
 systemd start it and use the dashboard only to restart or stop it.
