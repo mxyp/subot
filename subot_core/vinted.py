@@ -14,6 +14,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from curl_cffi import requests
 
+from .images import image_fields
+
 
 BASE_URL = "https://www.vinted.it"
 _ALLOWED_VINTED_HOSTS = {"vinted.it", "www.vinted.it"}
@@ -459,6 +461,7 @@ def parse_item(item):
         price = None
 
     return {
+        **image_fields(item),
         "id": f"vinted:{identity}",
         "subject": _title(item),
         "price": price,
