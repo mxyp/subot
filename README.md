@@ -5,9 +5,14 @@ discovered listings to ntfy, Telegram, or both, optionally filtering them with
 an LLM.
 
 The `search_urls` list accepts Subito.it, Vinted.it, and Wallapop search-result
-URLs. Copy the filtered URL directly from the marketplace. Wallapop's web
-interface does not carry price filters in the URL, so Wallapop search URLs
-additionally accept the optional `priceMin` and `priceMax` parameters (mapped
+URLs. Copy the filtered URL directly from the marketplace.
+
+On Subito, choose a specific category because searches across all categories
+can ignore price filters (`ps` and `pe`).
+
+Wallapop's web interface does not carry price filters in the URL, so
+Wallapop search URLs additionally accept the optional `priceMin` and
+`priceMax` parameters (mapped
 to the marketplace's own API filters; plain numbers with a decimal point or a
 comma, no thousands separators). Wallapop serves only the first result page
 (~11-12 items), so prefer `order_by=newest` in Wallapop URLs: with the
