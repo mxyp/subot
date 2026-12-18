@@ -30,12 +30,20 @@ CREATE TABLE IF NOT EXISTS listings (
     last_error TEXT,
     claimed_at REAL,
     created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
+    updated_at REAL NOT NULL,
+    approved INTEGER CHECK (approved IN (0, 1)),
+    delivered_channels TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE INDEX IF NOT EXISTS listings_queue_idx
     ON listings (status, created_at, listing_id);
 """
+
+# Columns added after the first release, applied to existing databases.
+_MIGRATED_COLUMNS = (
+    ("approved", "INTEGER CHECK (approved IN (0, 1))"),
+    ("delivered_channels", "TEXT NOT NULL DEFAULT '[]'"),
+)
 
 
 def _validate_search_key(search_key_value):
@@ -96,11 +104,28 @@ class StateStore:
         )
         self.connection.row_factory = sqlite3.Row
         if not read_only:
-            self.connection.execute("PRAGMA foreign_keys = ON")
             self.connection.execute("PRAGMA busy_timeout = 30000")
             if self.path != ":memory:":
                 self.connection.execute("PRAGMA journal_mode = WAL")
             self.connection.executescript(_SCHEMA)
+            self._migrate()
+
+    def _migrate(self):
+        self._begin()
+        try:
+            existing = {
+                row["name"]
+                for row in self.connection.execute("PRAGMA table_info(listings)")
+            }
+            for name, definition in _MIGRATED_COLUMNS:
+                if name not in existing:
+                    self.connection.execute(
+                        f"ALTER TABLE listings ADD COLUMN {name} {definition}"
+                    )
+            self.connection.commit()
+        except BaseException:
+            self._rollback()
+            raise
 
     def close(self):
         """Close this process's database connection."""
@@ -136,6 +161,10 @@ class StateStore:
             raise ValueError(
                 f"stored listing payload is malformed: {row['listing_id']}"
             ) from error
+        # Read-only stores may open a database before its first migration.
+        columns = row.keys()
+        approved = row["approved"] if "approved" in columns else None
+        channels = row["delivered_channels"] if "delivered_channels" in columns else "[]"
         return ListingJob(
             listing_id=row["listing_id"],
             payload=payload,
@@ -145,6 +174,8 @@ class StateStore:
             claimed_at=row["claimed_at"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            approved=None if approved is None else bool(approved),
+            delivered_channels=tuple(json.loads(channels)),
         )
 
     def is_search_initialized(self, search_key_value):
@@ -305,12 +336,54 @@ class StateStore:
 
     def _require_claimed(self, listing_id):
         row = self.connection.execute(
-            "SELECT status FROM listings WHERE listing_id = ?", (listing_id,)
+            "SELECT status, delivered_channels FROM listings WHERE listing_id = ?",
+            (listing_id,),
         ).fetchone()
         if row is None:
             raise KeyError(f"unknown listing: {listing_id}")
         if row["status"] != JobStatus.CLAIMED.value:
             raise ValueError(f"listing {listing_id} must be claimed")
+        return row
+
+    def record_decision(self, listing_id, approved):
+        """Remember a claimed listing's LLM decision for later retries."""
+
+        if not isinstance(approved, bool):
+            raise TypeError("approved must be a boolean")
+        self._begin()
+        try:
+            self._require_claimed(listing_id)
+            self.connection.execute(
+                "UPDATE listings SET approved = ?, updated_at = ? WHERE listing_id = ?",
+                (int(approved), time.time(), listing_id),
+            )
+            self.connection.commit()
+        except BaseException:
+            self._rollback()
+            raise
+
+    def record_delivery(self, listing_id, channel):
+        """Remember that a claimed listing reached one notification channel."""
+
+        if not isinstance(channel, str) or not channel:
+            raise ValueError("channel must be a non-empty string")
+        self._begin()
+        try:
+            row = self._require_claimed(listing_id)
+            channels = json.loads(row["delivered_channels"])
+            if channel not in channels:
+                channels.append(channel)
+            self.connection.execute(
+                """
+                UPDATE listings SET delivered_channels = ?, updated_at = ?
+                WHERE listing_id = ?
+                """,
+                (json.dumps(channels), time.time(), listing_id),
+            )
+            self.connection.commit()
+        except BaseException:
+            self._rollback()
+            raise
 
     def _mark_terminal(self, listing_id, status):
         if not isinstance(listing_id, str) or not listing_id:

@@ -29,3 +29,19 @@ class NotificationDispatchTests(unittest.TestCase):
 
         ntfy_notify.assert_called_once_with(cfg, self.item)
         telegram_notify.assert_called_once_with(cfg, self.item)
+
+    @patch("subot_core.notifications.telegram.notify")
+    @patch("subot_core.notifications.ntfy.notify")
+    def test_skips_delivered_channels_and_reports_each_success(
+        self, ntfy_notify, telegram_notify
+    ):
+        cfg = {"notification_channels": ["ntfy", "telegram"]}
+        sent = []
+
+        notifications.notify(
+            cfg, self.item, already_sent=("ntfy",), on_sent=sent.append
+        )
+
+        ntfy_notify.assert_not_called()
+        telegram_notify.assert_called_once_with(cfg, self.item)
+        self.assertEqual(sent, ["telegram"])

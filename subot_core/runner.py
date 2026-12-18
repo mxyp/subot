@@ -296,9 +296,22 @@ def process_claimed_job(cfg, store, client, job):
     """Decide and deliver one claimed listing, preserving retryable failures."""
 
     try:
-        should_notify = not llm_enabled(cfg) or client.decide(job.payload)
+        should_notify = job.approved
+        if should_notify is None:
+            if llm_enabled(cfg):
+                should_notify = client.decide(job.payload)
+                store.record_decision(job.listing_id, should_notify)
+            else:
+                should_notify = True
         if should_notify:
-            notify(cfg, job.payload)
+            notify(
+                cfg,
+                job.payload,
+                already_sent=job.delivered_channels,
+                on_sent=lambda channel: store.record_delivery(
+                    job.listing_id, channel
+                ),
+            )
             store.mark_notified(job.listing_id)
             LOGGER.info("listing notified id=%s", job.listing_id)
         else:
