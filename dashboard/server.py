@@ -24,6 +24,12 @@ LOCK = threading.Lock()
 MARKETS = ("subito", "vinted", "wallapop")
 STATUSES = ("notified", "rejected", "queued", "claimed", "failed", "baseline")
 PAGE_SIZE = 30
+# Write-only values: the browser only learns whether they are set.
+SECRETS = ("ntfy_topic", "ntfy_token", "telegram_bot_token", "openrouter_api_key")
+# Plain values shown and edited as-is.
+TEXTS = ("ntfy_server", "telegram_chat_id", "openrouter_model")
+NUMBERS = config.OPENROUTER_INTEGER_SETTINGS
+SALT = os.urandom(16)
 
 
 class Invalid(ValueError):
@@ -41,10 +47,62 @@ def read_settings():
         for url in urls
     ]
     lo, hi = config.poll_interval_bounds(cfg)
+    options = {name: "" if cfg.get(name) is None else str(cfg[name]) for name in TEXTS}
+    options.update({name: cfg.get(name) for name in NUMBERS})
+    options["llm_reasoning_effort"] = cfg.get("llm_reasoning_effort")
     public = dict(searches=searches, rules=rules, ai=config.llm_enabled(cfg),
-                  channels=config.get_notification_channels(cfg), minimum=lo, maximum=hi)
-    public["revision"] = hashlib.sha256(json.dumps(public).encode()).hexdigest()
+                  channels=config.get_notification_channels(cfg), minimum=lo, maximum=hi,
+                  options=options, stored={name: bool(cfg.get(name)) for name in SECRETS})
+    # Salted so the revision cannot be used to guess the hidden values it covers.
+    digest = hashlib.sha256(SALT + json.dumps([public, cfg], sort_keys=True).encode())
+    public["revision"] = digest.hexdigest()
     return cfg, public
+
+
+def apply_options(cfg, body):
+    """Copy connection and AI options from the form; empty secrets keep their value."""
+
+    for name in SECRETS:
+        value = body.get("secrets", {}).get(name)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str):
+            raise Invalid("Credenziale non valida.")
+        cfg[name] = value.strip()
+    for name in body.get("clear", []):
+        if name not in ("ntfy_token",):
+            raise Invalid("Solo il token ntfy è facoltativo.")
+        cfg.pop(name, None)
+    options = body.get("options")
+    if options is None:
+        return
+    for name in TEXTS:
+        value = options[name]
+        if not isinstance(value, str):
+            raise Invalid("Valore non valido.")
+        value = value.strip()
+        if name == "telegram_chat_id" and str(cfg.get(name, "")) == value:
+            continue  # Keep a numeric chat id numeric.
+        if value:
+            cfg[name] = value
+        else:
+            cfg.pop(name, None)
+    for name in NUMBERS:
+        value = options[name]
+        if value is None:
+            cfg.pop(name, None)
+        elif isinstance(value, bool) or not isinstance(value, int):
+            raise Invalid("I limiti del filtro AI devono essere numeri interi.")
+        else:
+            cfg[name] = value
+    effort = options["llm_reasoning_effort"]
+    if effort is not None and effort not in config.REASONING_EFFORTS:
+        raise Invalid("Livello di ragionamento non valido.")
+    cfg["llm_reasoning_effort"] = effort
+    server = cfg.get("ntfy_server")
+    origin = config.url_origin(server) if server is not None else ""
+    if origin == "invalid" or server and not origin.startswith(("https://", "http://")):
+        raise Invalid("Il server ntfy deve essere un URL http(s) valido.")
 
 
 def replace_file(path, text):
@@ -91,11 +149,19 @@ def save(body):
     elif body["kind"] == "settings":
         cfg.update(use_llm=body["ai"], notification_channels=body["channels"],
                    poll_interval_min=body["minimum"], poll_interval_max=body["maximum"])
+        apply_options(cfg, body)
         try:
             config.validate_notification_settings(cfg)
         except ValueError:
             raise Invalid("Seleziona almeno un canale con credenziali configurate.") from None
         config.poll_interval_bounds(cfg)
+        if body.get("options") is not None and any(name in cfg for name in NUMBERS):
+            # Check the limits now, even with the filter off, so turning it on later works.
+            try:
+                config.get_openrouter_settings({**cfg, "openrouter_api_key": "-", "openrouter_model": "-"})
+            except ValueError:
+                raise Invalid("Limiti del filtro AI non validi: tentativi 0–3, risultati di ricerca 1–25 "
+                              "e totale risultati non inferiore ai risultati per ricerca.") from None
         if config.llm_enabled(cfg):
             try:
                 config.get_openrouter_settings(cfg)

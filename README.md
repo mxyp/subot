@@ -128,8 +128,10 @@ For a remote installation, forward the port from your own machine with
   The AI stores a yes/no decision only.
 - Searches and settings update `config.json`. Paused URLs are kept in
   `paused_search_urls` and names in `search_names`. Keep at least one active
-  search. Configure channel credentials in the file. The rules editor
-  saves `prompts/rules.md` separately. After saving, click **Riavvia bot** to reload
+  search. **Impostazioni** also edits Telegram, ntfy and OpenRouter settings.
+  Tokens, the ntfy topic and the API key are write-only: the page shows only
+  whether they are set, and leaving a field empty keeps the saved value. The
+  **Regole AI** page saves `prompts/rules.md` separately. After saving, click **Riavvia bot** to reload
   the saved configuration and restart both workers, or **Avvia bot** if stopped.
   Restart and stop require a continuous supervisor using the same database.
   For code updates, restart

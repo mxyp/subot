@@ -11,7 +11,7 @@
 .mast span{border-left:1px solid #c5d3ca;padding-left:14px;margin-left:4px;font:14px/1.5 "Segoe UI",sans-serif;color:#596c67}
 @media(max-width:400px){.mast span{font-size:12px;padding-left:9px}.mast{gap:6px;padding:14px 10px}}
 
-:root{color-scheme:light;--line:#dfe6de;--muted:#596c67;--green:#17615a;background:#eaece6}
+:root{scrollbar-gutter:stable;color-scheme:light;--line:#dfe6de;--muted:#596c67;--green:#17615a;background:#eaece6}
 body{max-width:1000px;margin:20px auto;background:#fffdf7;color:#203735;font:15px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;border:1px solid #c5d3ca}
 .wrap,.row,nav,.entry,.filters,.cards{display:flex;align-items:center;gap:14px}
 .wrap,.row{justify-content:space-between}
@@ -113,8 +113,36 @@ dialog .actions{display:flex;justify-content:space-between;gap:12px;margin-top:2
 .search:hover{background:#e6f0eb}
 .search .grow{flex-basis:50%}
 .pager{padding:12px 0}
-#rules{margin-top:24px;border-top:1px solid var(--line);padding-top:16px}
 button:disabled{opacity:.55;cursor:default}
+.settings{padding-bottom:8px}
+.rules{padding-bottom:16px}
+.rules textarea{margin:14px 0 12px;font:14px/1.5 Consolas,monospace}
+.rules .note{margin-top:12px;padding:9px 12px;background:#f8e8dc;color:#74361d;border-radius:3px}
+.rules .note .link{color:inherit;text-decoration:underline}
+.settings .group{background:#f2f6f1;border:1px solid var(--line);border-radius:5px;padding:14px 18px;margin-bottom:22px}
+.settings .group h2{margin-bottom:6px}
+.settings .field{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.settings .field>span{font-weight:600;color:#103e3d}
+.settings .field label,.settings .inline label{margin:0;font-size:15px;color:inherit}
+.settings .inline{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.settings .inline input[type=number]{width:90px;display:inline-block;margin:0 0 0 6px}
+.settings .sub{margin-bottom:8px}
+.settings details{border:1px solid var(--line);border-radius:5px;margin-bottom:10px;padding:0 16px;background:white}
+.settings details[open]{padding-bottom:6px}
+.settings summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;padding:12px 0;list-style:none}
+.settings summary::before{content:"\25B8";color:var(--green);margin-right:-4px}
+.settings details[open]>summary::before{content:"\25BE"}
+.settings summary b{flex:1}
+.settings summary:hover b{color:var(--green)}
+.settings details details{border:none;padding:0;background:none}
+.settings details details summary{justify-content:flex-start;font-size:13px;color:var(--green);font-weight:600}
+.settings details textarea{margin-top:10px}
+.settings .save{display:flex;justify-content:flex-end;margin:6px 0 12px}
+@media(max-width:700px){.settings .field{grid-template-columns:1fr;gap:4px}}
+.limits{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:0 14px}
+.limits label{margin:8px 0}
+label select{width:100%;display:block;margin-top:6px}
+form .row{align-items:end}
 @media(max-width:700px){.filters>*{flex-basis:100%}.search{padding:10px}.search .grow{flex-basis:100%}.row{flex-wrap:wrap}}
 </style>
 <header><div class="mast"><svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="15" cy="15" r="12"/><path d="M24 24l9 9M9 17l5-5 4 4 4-4"/><circle cx="22" cy="12" r="3" fill="#b35436" stroke="none"/></svg><strong>Subot</strong><span>Osservatorio annunci</span></div><div class="wrap"><nav></nav><div id="controls">

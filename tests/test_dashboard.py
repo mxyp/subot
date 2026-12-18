@@ -78,6 +78,37 @@ def test_settings(local):
     assert json.loads(local.read_text())["ntfy_token"] == "secret"
 
 
+def test_connection_and_ai_options(local):
+    server.RULES_PATH.write_text("Regola", encoding="utf-8")
+    data = server.settings()
+    assert "private" not in json.dumps(data)
+    assert data["stored"] == dict(ntfy_topic=True, ntfy_token=True, telegram_bot_token=False,
+                                   openrouter_api_key=False)
+    options = dict(data["options"], telegram_chat_id="-100", openrouter_model="a/b",
+                   llm_reasoning_effort="low", llm_max_retries=2, llm_web_search_max_results=3,
+                   llm_web_search_max_total_results=6, llm_web_fetch_max_uses=1,
+                   llm_web_fetch_max_content_tokens=500)
+    update = dict(kind="settings", minimum=5, maximum=10, ai=False, channels=["ntfy", "telegram"],
+                  options=options, secrets=dict(telegram_bot_token=" tok ", ntfy_topic=""))
+    server.save(dict(update, revision=data["revision"]))
+    cfg = json.loads(local.read_text())
+    assert cfg["telegram_bot_token"] == "tok" and cfg["ntfy_topic"] == "private"
+    assert cfg["llm_max_retries"] == 2 and cfg["llm_reasoning_effort"] == "low"
+    assert cfg["telegram_chat_id"] == "-100"
+
+    data = server.settings()
+    for bad in (dict(llm_max_retries=9), dict(llm_web_search_max_total_results=1),
+                dict(ntfy_server="ftp://x"), dict(llm_reasoning_effort="huge")):
+        with pytest.raises(server.Invalid):
+            server.save(dict(update, options=dict(options, **bad), revision=data["revision"]))
+    with pytest.raises(server.Invalid):
+        server.save(dict(update, ai=True, revision=data["revision"]))  # No API key yet.
+    server.save(dict(update, ai=True, revision=data["revision"], clear=["ntfy_token"],
+                     secrets=dict(openrouter_api_key="key")))
+    cfg = json.loads(local.read_text())
+    assert cfg["use_llm"] and cfg["openrouter_api_key"] == "key" and "ntfy_token" not in cfg
+
+
 def test_existing_http_search_can_be_paused_and_resumed(local):
     legacy = URL.replace("https:", "http:")
     cfg = json.loads(local.read_text())

@@ -1,7 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const main = $("main"), dialog = $("dialog");
-const pages = ["Dashboard", "Annunci", "Ricerche", "Impostazioni"];
+const pages = ["Dashboard", "Annunci", "Ricerche", "Regole AI", "Impostazioni"];
 const markets = {subito:"Subito", vinted:"Vinted", wallapop:"Wallapop"};
 const statuses = {notified:"Notificato", rejected:"Scartato", queued:"In coda",
   claimed:"In elaborazione", failed:"Errore", baseline:"Prima scansione"};
@@ -176,17 +176,82 @@ function edit(index) {
   dialog.showModal();
 }
 
+const efforts = {"":"Predefinito del modello", none:"Nessuno", minimal:"Minimo", low:"Basso",
+  medium:"Medio", high:"Alto", xhigh:"Molto alto", max:"Massimo"};
+const limits = [
+  ["llm_max_retries","Tentativi massimi",0,3],
+  ["llm_web_search_max_results","Risultati per ricerca web",1,25],
+  ["llm_web_search_max_total_results","Risultati web totali",1],
+  ["llm_web_fetch_max_uses","Pagine web lette",1],
+  ["llm_web_fetch_max_content_tokens","Token per pagina letta",1]
+];
+
+let openSections = new Set();
+document.addEventListener("toggle", event=>{
+  const key = event.target.dataset?.section;
+  if (key) event.target.open ? openSections.add(key) : openSections.delete(key);
+}, true);
+// A closed section would hide the field the browser wants to flag as invalid.
+document.addEventListener("invalid", event=>{
+  const section = event.target.closest("details");
+  if (section) section.open = true;
+}, true);
+
 function preferences() {
+  if (!config.options || !config.stored) {
+    return '<p class="empty">La dashboard in esecuzione è una versione precedente. Riavviala per modificare le impostazioni.</p>';
+  }
+  const o = config.options, stored = config.stored;
   const check = (name,label,value)=>`<label><input type="checkbox" name="${name}" ${checked(value)}> ${label}</label>`;
-  return `<section><form id="settings"><h2>Filtro AI</h2>${check("ai","Valuta i nuovi annunci",config.ai)}
-    <h2>Notifiche</h2><small>Le credenziali restano in config.json.</small>
-    ${check("telegram","Telegram",config.channels.includes("telegram"))}${check("ntfy","ntfy",config.channels.includes("ntfy"))}
-    <h2>Intervallo dei controlli</h2><div class="row">
-    ${["minimum","maximum"].map((key,i)=>`<label class="grow">${i?"Massimo":"Minimo"} (secondi)
-      <input type="number" min="1" required name="${key}" value="${config[key]}"></label>`).join("")}</div>
-    <button class="primary">Salva impostazioni</button></form>
-    <form id="rules"><h2>Regole AI</h2><label>prompts/rules.md<textarea required rows="10" name="rules">${esc(config.rules)}</textarea></label>
-    <button class="primary">Salva regole</button></form></section>`;
+  const text = (name,label,extra="")=>`<label class="grow">${label}
+    <input name="opt:${name}" value="${esc(o[name])}" ${extra}></label>`;
+  const secret = (name,label)=>`<label class="grow">${label}
+    <input type="password" autocomplete="off" name="secret:${name}"
+      placeholder="${stored[name] ? "Salvato · lascia vuoto per mantenerlo" : "Non impostato"}"></label>`;
+  const section = (key,title,ready,hint,body)=>`<details data-section="${key}" ${openSections.has(key)?"open":""}>
+    <summary><b>${title}</b><span class="badge ${ready?"good":"wait"}">${ready?"Configurato":"Da configurare"}</span></summary>
+    <small>${hint}</small>${body}</details>`;
+  const ready = {
+    telegram: stored.telegram_bot_token && o.telegram_chat_id,
+    ntfy: o.ntfy_server && stored.ntfy_topic,
+    ai: stored.openrouter_api_key && o.openrouter_model
+  };
+  return `<section class="settings"><form id="settings">
+    <div class="group"><h2>Generali</h2>
+      <div class="field"><span>Filtro AI</span>${check("ai","Valuta i nuovi annunci prima di notificarli",config.ai)}</div>
+      <div class="field"><span>Notifiche</span><div class="inline">
+        ${check("telegram","Telegram",config.channels.includes("telegram"))}${check("ntfy","ntfy",config.channels.includes("ntfy"))}</div></div>
+      <div class="field"><span>Controllo ogni</span><div class="inline">
+        ${["minimum","maximum"].map((key,i)=>`<label>${i?"a":"da"}
+          <input type="number" min="1" required name="${key}" value="${config[key]}" aria-label="${i?"Massimo":"Minimo"} in secondi"></label>`).join("")}
+        <small>secondi</small></div></div>
+    </div>
+    <h2 class="sub">Configurazione</h2>
+    ${section("telegram","Telegram",ready.telegram,"Token del bot creato con BotFather e chat che riceve gli annunci.",
+      `<div class="row">${secret("telegram_bot_token","Token del bot")}${text("telegram_chat_id","Chat ID")}</div>`)}
+    ${section("ntfy","ntfy",ready.ntfy,"Server e topic su cui pubblicare le notifiche.",
+      `<div class="row">${text("ntfy_server","Server",'type="url" placeholder="https://ntfy.sh"')}${secret("ntfy_topic","Topic")}</div>
+      <div class="row">${secret("ntfy_token","Token di accesso (facoltativo)")}
+      ${stored.ntfy_token ? check("clear:ntfy_token","Rimuovi token",false) : ""}</div>`)}
+    ${section("ai","Filtro AI · OpenRouter",ready.ai,"Modello usato per valutare gli annunci secondo le regole.",
+      `<div class="row">${secret("openrouter_api_key","API key")}
+      ${text("openrouter_model","Modello",'placeholder="provider/modello"')}</div>
+      <label>Ragionamento<select name="opt:llm_reasoning_effort">${Object.entries(efforts).map(([k,v])=>
+        `<option value="${k}" ${k===(o.llm_reasoning_effort ?? "")?"selected":""}>${v}</option>`).join("")}</select></label>
+      <details data-section="limits" ${openSections.has("limits")?"open":""}><summary>Limiti avanzati</summary>
+      <div class="limits">${limits.map(([name,label,min,max])=>`<label>${label}
+        <input type="number" name="opt:${name}" min="${min}" ${max?`max="${max}"`:""} value="${o[name] ?? ""}"></label>`).join("")}</div></details>`)}
+    <div class="save"><button class="primary">Salva impostazioni</button></div></form>
+    </section>`;
+}
+
+function aiRules() {
+  const off = config.ai ? "" : `<p class="note">Il filtro AI è spento: le regole verranno usate quando lo attivi in
+    <button class="link" data-page="4">Impostazioni</button>.</p>`;
+  return `<section class="rules"><p>Descrivi cosa deve cercare il filtro AI: gli annunci che non rispettano
+    queste regole vengono scartati senza notifica.</p>${off}
+    <form id="rules"><textarea required rows="18" name="rules" aria-label="Regole AI">${esc(config.rules)}</textarea>
+    <div class="row"><small>Salvate in prompts/rules.md</small><button class="primary">Salva regole</button></div></form></section>`;
 }
 
 function show(index,status) {
@@ -197,7 +262,7 @@ function show(index,status) {
   notify(saved);
   $("nav").innerHTML = pages.map((p,i)=>`<button data-page="${i}" ${i===page?'class="active" aria-current="page"':""}>${p}</button>`).join("");
   main.innerHTML = (page ? `<div class="row top"><h1>${pages[page]}</h1>${page===2 ? `<button class="primary" data-edit="${config.searches.length}">+ Nuova ricerca</button>` : ""}</div>` : "") +
-    [overview,listings,searches,preferences][page](status);
+    [overview,listings,searches,aiRules,preferences][page](status);
   if (page===1) filter().catch(report);
   window.scrollTo(0,0);
 }
@@ -208,7 +273,7 @@ async function save(body) {
     ? "Salvato su disco. Le modifiche saranno applicate all’avvio."
     : "Salvato su disco. Riavvia il bot per applicare le modifiche.";
   dialog.close();
-  if (page===2) show(2);
+  if (page>=2) show(page);
   notify(saved);
 }
 
@@ -302,7 +367,15 @@ document.addEventListener("submit", event=>{
   } else if (form.id==="settings") {
     if (+fields.get("minimum")>+fields.get("maximum")) return report(new Error("Il minimo supera il massimo."));
     const channels = [...new Set([...config.channels,"telegram","ntfy"])].filter(c=>fields.has(c));
-    save({kind:"settings",ai:fields.has("ai"),channels,
+    const options = {}, secrets = {};
+    for (const name of Object.keys(config.options)) {
+      const value = fields.get("opt:"+name).trim();
+      options[name] = name === "llm_reasoning_effort" ? value || null
+        : typeof config.options[name] === "string" ? value : value === "" ? null : +value;
+    }
+    for (const name of Object.keys(config.stored)) secrets[name] = fields.get("secret:"+name);
+    const clear = fields.has("clear:ntfy_token") ? ["ntfy_token"] : [];
+    save({kind:"settings",ai:fields.has("ai"),channels,options,secrets,clear,
       minimum:+fields.get("minimum"),maximum:+fields.get("maximum")}).catch(report);
   }
 });
