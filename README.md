@@ -96,3 +96,37 @@ View the service logs:
 ```bash
 journalctl --user -u subot.service --no-pager
 ```
+
+## Optional local dashboard
+
+From the same checkout and virtual environment as the bot, run this in a
+second terminal (on Windows, use `.venv\Scripts\python.exe -m dashboard`):
+
+```bash
+python -m dashboard
+```
+
+Open [Subot](http://127.0.0.1:8765/). Use `--port 8766` to change the port.
+The server listens on IPv4 loopback only. It has no login and can edit your
+configuration, so use it on a trusted machine and do not expose it publicly.
+For a remote installation, forward the port from your own machine with
+`ssh -N -L 8765:127.0.0.1:8765 user@host`.
+
+- The dashboard does not start the watcher or send notifications. Start
+  `python subot.py` separately. The overview refreshes every 30 seconds.
+  Dry runs do not populate the database.
+- Totals cover the entire database by current status and marketplace.
+  Only the seven-day chart uses local discovery dates. The initial snapshot of each search is
+  included in discovery totals and marked separately. A recent poll
+  indicates activity, not a process health check.
+- Listing previews use HTTPS marketplace links when available. The browser
+  requests images directly. Older rows and expired links show a placeholder.
+  The AI stores a yes/no decision only.
+- Searches and settings update `config.json`. Paused URLs are kept in
+  `paused_search_urls` and names in `search_names`. Keep at least one active
+  search. Configure channel credentials in the file. The rules editor
+  saves `prompts/rules.md` separately. After saving, click **Riavvia bot** to reload
+  the saved configuration and restart both workers. The supervisor must
+  already be running in continuous mode against the same SQLite database.
+  The button does not start a stopped service. For code updates, restart
+  the processes themselves (e.g. `systemctl --user restart subot.service`).
