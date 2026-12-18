@@ -1,70 +1,88 @@
 # subot
 
-A marketplace watcher for Subito.it, Vinted.it, and Wallapop that sends newly
-discovered listings to ntfy, Telegram, or both, optionally filtering them with
-an LLM.
+Polls Subito.it, Vinted.it and Wallapop searches and sends new listings to
+ntfy and/or Telegram. An LLM can optionally filter them first.
 
-The `search_urls` list accepts Subito.it, Vinted.it, and Wallapop search-result
-URLs. Copy the filtered URL directly from the marketplace.
+You can set it up and run it in two ways:
 
-On Subito, choose a specific category because searches across all categories
-can ignore price filters (`ps` and `pe`).
+- **[Dashboard](#dashboard)**: a local web page where you add searches, fill
+  in the settings and start or stop the bot. The easiest way.
+- **[Command line](#command-line)**: edit the config files by hand and run
+  `subot.py` directly.
 
-Wallapop's web interface does not carry price filters in the URL, so
-Wallapop search URLs additionally accept the optional `priceMin` and
-`priceMax` parameters (mapped
-to the marketplace's own API filters; plain numbers with a decimal point or a
-comma, no thousands separators). Wallapop serves only the first result page
-(~11-12 items), so prefer `order_by=newest` in Wallapop URLs: with the
-default relevance ordering a new listing may never reach the polled page.
+Either way, on Linux you can then let systemd keep the bot running: see
+[Run as a systemd service](#run-as-a-systemd-service-linux).
 
-## Notifications
+## Install
 
-In `config.json`, select `ntfy`, `telegram`, or both in
-`notification_channels`, then fill in the selected channel's settings.
-
-## Setup
-
-Create and edit the configuration:
-
-```bash
-cp config.example.json config.json
-chmod 600 config.json
-```
-
-Create your local notification rules, then edit the new file to set the
-listings you want to receive:
-
-```bash
-cp prompts/rules.example.md prompts/rules.md
-```
-
-[`prompts/system.md`](prompts/system.md) contains the fixed model behavior and
-safety policy.
-
-Create a virtual environment and install the dependencies:
+On Windows, activate the environment with `.venv\Scripts\activate` and use
+`copy` instead of `cp`.
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 pip install .
+
+cp config.example.json config.json
+chmod 600 config.json
+cp prompts/rules.example.md prompts/rules.md
 ```
 
-Test the configuration without sending notifications:
+## Dashboard
+
+From the same folder and environment:
+
+```bash
+python -m dashboard
+```
+
+Open <http://127.0.0.1:8765/> (change the port with `--port`). Add your
+searches in **Ricerche**, the notification and AI settings in
+**Impostazioni** and the listings you want in **Regole AI**, then click
+**Avvia bot**.
+
+**Avvia bot** starts `subot.py` in the background and writes its log to
+`subot.log`. The bot keeps running if you close the dashboard. **Ferma bot**
+stops it after it finishes the work already queued. **Riavvia bot** reloads the
+settings but not the code: after updating subot, restart the process itself.
+
+If the bot runs as a [systemd service](#run-as-a-systemd-service-linux), let
+systemd start it and use the dashboard only to restart or stop it.
+
+## Command line
+
+Edit `config.json`: add your `search_urls`, pick the channels in
+`notification_channels` and fill in their settings. Write the listings you
+want in `prompts/rules.md`. The model's fixed instructions are in
+[`prompts/system.md`](prompts/system.md).
+
+Do a test run without sending notifications, then start the bot:
 
 ```bash
 python subot.py --once --dry-run
-```
-
-Run the bot continuously:
-
-```bash
 python subot.py
 ```
 
-## Optional: user-level systemd service
+## Search URLs
 
-Copy the user-service template (no root required):
+Copy the search URL from the marketplace after setting the filters.
+
+On Subito, pick a category. Searches across all categories may ignore the
+price filters (`ps`, `pe`).
+
+Wallapop's web interface does not carry price filters in the URL, so
+Wallapop search URLs additionally accept the optional `priceMin` and
+`priceMax` parameters (mapped to the marketplace's own API filters; plain
+numbers with a decimal point or a comma, no thousands separators). Wallapop
+serves only the first result page (~11-12 items), so prefer `order_by=newest`
+in Wallapop URLs: with the default relevance ordering a new listing may never
+reach the polled page.
+
+## Run as a systemd service (Linux)
+
+A user-level service starts the bot for you, restarts it if it crashes and
+keeps its log in the journal. Set up subot first with the dashboard or the
+command line, then copy the service template (no root required):
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -85,54 +103,23 @@ administrator privileges:
 sudo loginctl enable-linger "$USER"
 ```
 
-Check its status:
+From now on systemd starts the bot. Do not also start it with **Avvia bot**
+or `python subot.py`: that runs a second copy outside the service, without
+automatic restart and without logging to the journal.
+
+Manage it from the terminal or from the dashboard, which also sees the bot
+started by systemd:
+
+| To                | Terminal                                  | Dashboard         |
+| ----------------- | ----------------------------------------- | ----------------- |
+| Reload settings   | `systemctl --user restart subot.service`  | **Riavvia bot**   |
+| Stop              | `systemctl --user stop subot.service`     | **Ferma bot**     |
+| Start again       | `systemctl --user start subot.service`    | not available     |
+| Load updated code | `systemctl --user restart subot.service`  | not available     |
+
+Check its status and logs:
 
 ```bash
 systemctl --user status subot.service
-```
-
-View the service logs:
-
-```bash
 journalctl --user -u subot.service --no-pager
 ```
-
-## Optional local dashboard
-
-From the same checkout and virtual environment as the bot, run this in a
-second terminal (on Windows, use `.venv\Scripts\python.exe -m dashboard`):
-
-```bash
-python -m dashboard
-```
-
-Open [Subot](http://127.0.0.1:8765/). Use `--port 8766` to change the port.
-The server listens on IPv4 loopback only. It has no login and can edit your
-configuration, so use it on a trusted machine and do not expose it publicly.
-For a remote installation, forward the port from your own machine with
-`ssh -N -L 8765:127.0.0.1:8765 user@host`.
-
-- Opening the dashboard leaves the watcher unchanged. **Avvia bot** starts
-  `subot.py` in the background using the dashboard's Python environment.
-  Logs go to `subot.log`. Closing the dashboard leaves the bot running.
-  **Ferma bot** requests a coordinated shutdown and preserves queued work.
-  The process indicator checks the local supervisor lock every three seconds.
-  The overview refreshes every 30 seconds. Dry runs do not populate the database.
-  If you use systemd, start the bot through systemd to retain service supervision.
-- Totals cover the entire database by current status and marketplace.
-  Only the seven-day chart uses local discovery dates. The initial snapshot of each search is
-  included in discovery totals and marked separately. A recent poll
-  indicates activity, not a process health check.
-- Listing previews use HTTPS marketplace links when available. The browser
-  requests images directly. Older rows and expired links show a placeholder.
-  The AI stores a yes/no decision only.
-- Searches and settings update `config.json`. Paused URLs are kept in
-  `paused_search_urls` and names in `search_names`. Keep at least one active
-  search. **Impostazioni** also edits Telegram, ntfy and OpenRouter settings.
-  Tokens, the ntfy topic and the API key are write-only: the page shows only
-  whether they are set, and leaving a field empty keeps the saved value. The
-  **Regole AI** page saves `prompts/rules.md` separately. After saving, click **Riavvia bot** to reload
-  the saved configuration and restart both workers, or **Avvia bot** if stopped.
-  Restart and stop require a continuous supervisor using the same database.
-  For code updates, restart
-  the processes themselves (e.g. `systemctl --user restart subot.service`).
