@@ -234,7 +234,7 @@ def poll_searches_once(search_urls, store, dry_run, stop_event=None):
     return failures
 
 
-def poll_searches_continuously(cfg, search_urls, store, dry_run, stop_event=None):
+def poll_searches_continuously(cfg, search_urls, store, dry_run, stop_event=None, ready_event=None):
     """Poll each search on its own randomized schedule until stopped.
 
     Without a ``stop_event`` the loop runs until the process is interrupted.
@@ -244,6 +244,8 @@ def poll_searches_continuously(cfg, search_urls, store, dry_run, stop_event=None
     search_count = len(search_urls)
     now = time.monotonic()
     deadlines = {index: now for index in range(search_count)}
+    if ready_event is not None:
+        ready_event.set()
     while stop_event is None or not stop_event.is_set():
         search_index = min(deadlines, key=deadlines.get)
         delay = deadlines[search_index] - time.monotonic()
@@ -274,7 +276,7 @@ def poll_searches_continuously(cfg, search_urls, store, dry_run, stop_event=None
         )
 
 
-def run_poller_process(stop_event, _poller_done_event, once, cfg, search_urls, state_path):
+def run_poller_process(stop_event, _poller_done_event, once, cfg, search_urls, state_path, ready_event=None):
     """Child-process target that polls independently from LLM work."""
 
     _ignore_sigint_in_child()
@@ -284,7 +286,7 @@ def run_poller_process(stop_event, _poller_done_event, once, cfg, search_urls, s
             if poll_searches_once(search_urls, store, False, stop_event):
                 raise SystemExit(1)
             return
-        poll_searches_continuously(cfg, search_urls, store, False, stop_event)
+        poll_searches_continuously(cfg, search_urls, store, False, stop_event, ready_event)
 
 
 def openrouter_client_from_config(cfg):
@@ -350,7 +352,7 @@ def process_claimed_job(cfg, store, client, job):
         return False
 
 
-def run_worker_process(stop_event, poller_done_event, once, cfg, state_path):
+def run_worker_process(stop_event, poller_done_event, once, cfg, state_path, ready_event=None):
     """Child-process target that drains queued listings and sends notifications."""
 
     _ignore_sigint_in_child()
@@ -359,6 +361,8 @@ def run_worker_process(stop_event, poller_done_event, once, cfg, state_path):
         with StateStore(state_path) as store:
             store.recover_claimed_jobs()
             client = openrouter_client_from_config(cfg) if llm_enabled(cfg) else None
+            if ready_event is not None:
+                ready_event.set()
             while not stop_event.is_set():
                 job = store.claim_next()
                 if job is None:

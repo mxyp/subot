@@ -13,6 +13,13 @@ from .models import (
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS bot_restart (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    token TEXT NOT NULL,
+    status TEXT NOT NULL,
+    expires REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS last_polls (
     search_key TEXT PRIMARY KEY,
     checked_at REAL NOT NULL,
