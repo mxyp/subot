@@ -71,6 +71,8 @@ const english = {
   "Configurazione cambiata. Ricarica la pagina.":"Configuration changed. Reload the page.",
   "Inserisci almeno una regola.":"Enter at least one rule.", "Ricerca non valida.":"Invalid search.",
   "Ricerca già presente.":"Search already exists.",
+  "Verifica le parole chiave e i prezzi della ricerca Wallapop.":"Check the Wallapop search keywords and prices.",
+  "I limiti già impostati non possono essere vuoti.":"Previously set limits cannot be blank.",
   "Inserisci un URL HTTPS di ricerca supportato.":"Enter a supported HTTPS search URL.",
   "Subot richiede almeno una ricerca attiva.":"Subot needs at least one active search.",
   "Seleziona almeno un canale con credenziali configurate.":"Select at least one channel with configured credentials.",
@@ -345,7 +347,8 @@ function preferences() {
         `<option value="${k}" ${k===(o.llm_reasoning_effort ?? "")?"selected":""}>${t(v)}</option>`).join("")}</select></label>
       <details data-section="limits" ${openSections.has("limits")?"open":""}><summary>${t("Limiti avanzati")}</summary>
       <div class="limits">${limits.map(([name,label,min,max])=>`<label>${t(label)}
-        <input type="number" name="opt:${name}" min="${min}" ${max?`max="${max}"`:""} value="${o[name] ?? ""}"></label>`).join("")}</div></details>`)}
+        <input type="number" name="opt:${name}" ${o[name] != null ? "required" : ""}
+          min="${min}" ${max?`max="${max}"`:""} value="${o[name] ?? ""}"></label>`).join("")}</div></details>`)}
     <div class="save"><button class="primary">${t("Salva impostazioni")}</button></div></form>
     </section>`;
 }

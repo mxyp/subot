@@ -3,6 +3,7 @@ import threading
 from contextlib import closing
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -107,6 +108,52 @@ def test_connection_and_ai_options(local):
                      secrets=dict(openrouter_api_key="key")))
     cfg = json.loads(local.read_text())
     assert cfg["use_llm"] and cfg["openrouter_api_key"] == "key" and "ntfy_token" not in cfg
+
+
+def test_example_and_legacy_placeholders(local):
+    example = Path(__file__).resolve().parents[1] / "config.example.json"
+    cfg = json.loads(example.read_text(encoding="utf-8"))
+    assert not any(cfg[k] for k in ("ntfy_topic", "openrouter_api_key", "openrouter_model"))
+    cfg.update(ntfy_topic="<private-topic>", openrouter_api_key="<openrouter-api-key>",
+               openrouter_model="<provider/model-id>", notification_channels=["ntfy"])
+    local.write_text(json.dumps(cfg))
+    data = server.settings()
+    assert not data["stored"]["ntfy_topic"]
+    assert not data["stored"]["openrouter_api_key"]
+    assert not data["options"]["openrouter_model"]
+    with pytest.raises(ValueError, match="ntfy_topic"):
+        server.config.validate_notification_settings(cfg)
+    with pytest.raises(ValueError, match="openrouter_api_key"):
+        server.config.get_openrouter_settings(cfg)
+    with pytest.raises(ValueError, match="openrouter_model"):
+        server.config.get_openrouter_settings(dict(cfg, openrouter_api_key="real"))
+
+
+def test_partial_limits_when_ai_disabled(local):
+    cfg = json.loads(local.read_text())
+    cfg["llm_max_retries"] = 0
+    local.write_text(json.dumps(cfg))
+    data = server.settings()
+    update = dict(kind="settings", minimum=6, maximum=10, ai=False, channels=["ntfy"],
+                  revision=data["revision"], options=data["options"])
+    for bad in (None, False, 1.5, 4):
+        with pytest.raises(server.Invalid):
+            server.save(dict(update, options=dict(data["options"], llm_max_retries=bad)))
+    assert json.loads(local.read_text()) == cfg
+    server.save(update)
+    assert server.settings()["minimum"] == 6
+    assert server.settings()["options"]["llm_max_retries"] == 0
+    with pytest.raises(server.Invalid, match="Limiti"):
+        server.save(dict(update, ai=True, revision=server.settings()["revision"]))
+
+
+@pytest.mark.parametrize("query", ["", "?keywords=phone&priceMin=-1", "?keywords=phone&priceMax=abc"])
+def test_invalid_wallapop_search(local, query):
+    data = server.settings()
+    row = dict(url="https://it.wallapop.com/search" + query, name="", active=True)
+    with pytest.raises(server.Invalid, match="Wallapop"):
+        server.save(dict(kind="searches", revision=data["revision"], searches=[row]))
+    assert server.settings()["searches"] == data["searches"]
 
 
 def test_existing_http_search_can_be_paused_and_resumed(local):

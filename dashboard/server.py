@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-from subot_core import config, runtime
+from subot_core import config, runtime, wallapop
 from . import control
 from subot_core.cli import CONFIG_PATH, STATE_PATH
 from subot_core.images import allowed_url
@@ -48,11 +48,13 @@ def read_settings():
     ]
     lo, hi = config.poll_interval_bounds(cfg)
     options = {name: "" if cfg.get(name) is None else str(cfg[name]) for name in TEXTS}
+    if not config.configured_text("openrouter_model", options["openrouter_model"]):
+        options["openrouter_model"] = ""
     options.update({name: cfg.get(name) for name in NUMBERS})
     options["llm_reasoning_effort"] = cfg.get("llm_reasoning_effort")
     public = dict(searches=searches, rules=rules, ai=config.llm_enabled(cfg),
                   channels=config.get_notification_channels(cfg), minimum=lo, maximum=hi,
-                  options=options, stored={name: bool(cfg.get(name)) for name in SECRETS})
+                  options=options, stored={name: config.configured_text(name, cfg.get(name)) for name in SECRETS})
     # Salted so the revision cannot be used to guess the hidden values it covers.
     digest = hashlib.sha256(SALT + json.dumps([public, cfg], sort_keys=True).encode())
     public["revision"] = digest.hexdigest()
@@ -90,6 +92,8 @@ def apply_options(cfg, body):
     for name in NUMBERS:
         value = options[name]
         if value is None:
+            if cfg.get(name) is not None:
+                raise Invalid("I limiti già impostati non possono essere vuoti.")
             cfg.pop(name, None)
         elif isinstance(value, bool) or not isinstance(value, int):
             raise Invalid("I limiti del filtro AI devono essere numeri interi.")
@@ -136,11 +140,16 @@ def save(body):
             if url in names:
                 raise Invalid("Ricerca già presente.")
             try:
-                source_for_url(url)
+                source = source_for_url(url)
                 if url not in existing and not allowed_url(url, ("subito.it", "vinted.it", "wallapop.com")):
                     raise ValueError
             except ValueError:
                 raise Invalid("Inserisci un URL HTTPS di ricerca supportato.") from None
+            if source is wallapop and (row["active"] or url not in existing):
+                try:
+                    wallapop._search_params(url)
+                except ValueError:
+                    raise Invalid("Verifica le parole chiave e i prezzi della ricerca Wallapop.") from None
             names[url] = name.strip()
             (active if row["active"] else paused).append(url)
         if not active:
@@ -155,10 +164,9 @@ def save(body):
         except ValueError:
             raise Invalid("Seleziona almeno un canale con credenziali configurate.") from None
         config.poll_interval_bounds(cfg)
-        if body.get("options") is not None and any(name in cfg for name in NUMBERS):
-            # Check the limits now, even with the filter off, so turning it on later works.
+        if body.get("options") is not None:
             try:
-                config.get_openrouter_settings({**cfg, "openrouter_api_key": "-", "openrouter_model": "-"})
+                config.openrouter_limits(cfg, partial=not config.llm_enabled(cfg))
             except ValueError:
                 raise Invalid("Limiti del filtro AI non validi: tentativi 0–3, risultati di ricerca 1–25 "
                               "e totale risultati non inferiore ai risultati per ricerca.") from None

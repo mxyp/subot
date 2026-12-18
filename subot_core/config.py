@@ -18,6 +18,15 @@ REASONING_EFFORTS = frozenset(
     ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 )
 NOTIFICATION_CHANNELS = frozenset(("ntfy", "telegram"))
+_LEGACY_PLACEHOLDERS = {
+    "ntfy_topic": "<private-topic>",
+    "openrouter_api_key": "<openrouter-api-key>",
+    "openrouter_model": "<provider/model-id>",
+}
+
+
+def configured_text(name, value):
+    return isinstance(value, str) and bool(value.strip()) and value.strip() != _LEGACY_PLACEHOLDERS.get(name)
 
 
 def url_origin(value):
@@ -99,7 +108,7 @@ def validate_notification_settings(cfg):
             )
             if valid_chat_id:
                 continue
-            if not isinstance(value, str) or not value.strip():
+            if not configured_text(name, value):
                 expected = (
                     "an integer or non-empty string"
                     if name == "telegram_chat_id"
@@ -130,11 +139,28 @@ def get_openrouter_settings(cfg):
     settings = {}
     for name in OPENROUTER_STRING_SETTINGS:
         value = cfg.get(name)
-        if not isinstance(value, str) or not value.strip():
+        if not configured_text(name, value):
             raise ValueError(f"{name} must be a non-empty string")
         settings[name] = value
 
+    settings.update(openrouter_limits(cfg))
+    reasoning_effort = cfg.get("llm_reasoning_effort")
+    if reasoning_effort is not None:
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in REASONING_EFFORTS:
+            allowed = ", ".join(sorted(REASONING_EFFORTS))
+            raise ValueError(
+                "llm_reasoning_effort must be null or one of: " f"{allowed}"
+            )
+    settings["llm_reasoning_effort"] = reasoning_effort
+    return settings
+
+
+def openrouter_limits(cfg, *, partial=False):
+    """Validate supplied limits individually while the AI filter is disabled."""
+    settings = {}
     for name in OPENROUTER_INTEGER_SETTINGS:
+        if partial and name not in cfg:
+            continue
         if name == "llm_max_retries":
             settings[name] = get_retry_limit(cfg)
             continue
@@ -145,25 +171,16 @@ def get_openrouter_settings(cfg):
             raise ValueError(f"{name} must be positive")
         settings[name] = value
 
-    if settings["llm_web_search_max_results"] > 25:
+    per_search = settings.get("llm_web_search_max_results")
+    total = settings.get("llm_web_search_max_total_results")
+    if per_search is not None and per_search > 25:
         raise ValueError("llm_web_search_max_results must not exceed 25")
-    if (
-        settings["llm_web_search_max_total_results"]
-        < settings["llm_web_search_max_results"]
-    ):
+    if total is not None and per_search is not None and total < per_search:
         raise ValueError(
             "llm_web_search_max_total_results must be at least "
             "llm_web_search_max_results"
         )
 
-    reasoning_effort = cfg.get("llm_reasoning_effort")
-    if reasoning_effort is not None:
-        if not isinstance(reasoning_effort, str) or reasoning_effort not in REASONING_EFFORTS:
-            allowed = ", ".join(sorted(REASONING_EFFORTS))
-            raise ValueError(
-                "llm_reasoning_effort must be null or one of: " f"{allowed}"
-            )
-    settings["llm_reasoning_effort"] = reasoning_effort
     return settings
 
 
